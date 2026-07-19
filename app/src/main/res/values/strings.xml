@@ -20,6 +20,7 @@
     <string name="tool_placeholder">%1$s功能即将开放</string>
     <string name="sidebar_expand">展开侧边栏</string>
     <string name="sidebar_collapse">收起侧边栏</string>
+    <string name="sidebar_scrim_collapse">点击遮罩收起侧边栏</string>
     <string name="sidebar_home">首页</string>
     <string name="sidebar_settings">设置</string>
 </resources>

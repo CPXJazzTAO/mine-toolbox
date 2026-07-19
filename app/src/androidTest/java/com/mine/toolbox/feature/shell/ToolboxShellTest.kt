@@ -1,17 +1,28 @@
 package com.mine.toolbox.feature.shell
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mine.toolbox.core.tool.DefaultToolRegistry
 import com.mine.toolbox.ui.theme.ToolboxTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,31 +34,77 @@ class ToolboxShellTest {
 
     @Test
     fun rail_selects_tool_and_keeps_navigation_visible() {
-        composeRule.setContent { TestShell() }
+        composeRule.setContent { TestShell(width = 480.dp) }
 
         composeRule.onNodeWithContentDescription("展开侧边栏").performClick()
-        composeRule.onNodeWithText("文本处理").performClick()
+        composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
+
+        composeRule.onNodeWithTag("toolbox-navigation-text").assertIsSelected()
+        composeRule.onNodeWithText("文本处理功能即将开放").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("收起侧边栏").performClick()
 
         composeRule.onNodeWithText("文本处理功能即将开放").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("收起侧边栏").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("展开侧边栏").assertIsDisplayed()
+    }
+
+    @Test
+    fun compact_rail_uses_required_widths_and_scrim_closes_overlay() {
+        composeRule.setContent { TestShell(width = 480.dp) }
+
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(64.dp)
+        composeRule.onNodeWithTag("toolbox-navigation-text").assertHeightIsAtLeast(48.dp)
+
+        composeRule.onNodeWithContentDescription("展开侧边栏").performClick()
+
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(240.dp)
+        composeRule.onNodeWithText("个人工具箱").assertDoesNotExist()
+        composeRule.onNodeWithTag("toolbox-scrim")
+            .assertContentDescriptionEquals("点击遮罩收起侧边栏")
+            .performClick()
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(64.dp)
+        composeRule.onNodeWithTag("toolbox-scrim").assertDoesNotExist()
+        composeRule.onNodeWithText("个人工具箱").assertIsDisplayed()
+    }
+
+    @Test
+    fun wide_rail_expands_side_by_side_without_hiding_main_content() {
+        composeRule.setContent { TestShell(width = 700.dp) }
+
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(64.dp)
+        composeRule.onNodeWithContentDescription("展开侧边栏").performClick()
+
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(240.dp)
+        composeRule.onNodeWithTag("toolbox-scrim").assertDoesNotExist()
+        assertRailAndMainAreAdjacent()
+        composeRule.onNodeWithContentDescription("备忘录内容").assertIsDisplayed()
     }
 
     @androidx.compose.runtime.Composable
-    private fun TestShell() {
+    private fun TestShell(width: Dp) {
         val registry = remember { DefaultToolRegistry.create() }
         var state by remember {
             mutableStateOf(ToolboxUiState(visibleTools = registry.all))
         }
-        ToolboxTheme {
-            ToolboxShell(
-                state = state,
-                onAction = { action ->
-                    state = when (action) {
-                        ToolboxAction.ToggleRail -> state.copy(railExpanded = !state.railExpanded)
-                        is ToolboxAction.SelectDestination -> state.copy(destination = action.destination)
-                    }
-                },
-            )
+        Box(Modifier.requiredSize(width, 700.dp)) {
+            ToolboxTheme {
+                ToolboxShell(
+                    state = state,
+                    onAction = { action ->
+                        state = when (action) {
+                            ToolboxAction.ToggleRail -> state.copy(railExpanded = !state.railExpanded)
+                            is ToolboxAction.SelectDestination -> state.copy(destination = action.destination)
+                        }
+                    },
+                )
+            }
         }
+    }
+
+    private fun assertRailAndMainAreAdjacent() {
+        val railRight = composeRule.onNodeWithTag("toolbox-rail")
+            .fetchSemanticsNode().boundsInRoot.right
+        val mainLeft = composeRule.onNodeWithTag("toolbox-main-content")
+            .fetchSemanticsNode().boundsInRoot.left
+        assertEquals(railRight, mainLeft, 0.5f)
     }
 }

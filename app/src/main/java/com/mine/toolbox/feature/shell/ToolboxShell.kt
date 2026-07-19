@@ -41,11 +41,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -81,7 +83,11 @@ fun ToolboxShell(
 
     @Composable
     fun MainContent(modifier: Modifier = Modifier) {
-        Box(modifier.background(Background)) {
+        Box(
+            modifier
+                .testTag("toolbox-main-content")
+                .background(Background),
+        ) {
             if (selectedFeature == null) {
                 HomeScreen(
                     state = HomeUiState(tools = state.visibleTools),
@@ -116,18 +122,18 @@ fun ToolboxShell(
             }
         } else {
             Box(Modifier.fillMaxSize()) {
-                val coveredContentModifier = if (selectedFeature == null) {
-                    Modifier.fillMaxSize().clearAndSetSemantics {}
-                } else {
-                    Modifier.fillMaxSize()
-                }
-                MainContent(coveredContentModifier)
+                val scrimDescription = stringResource(R.string.sidebar_scrim_collapse)
+                MainContent(Modifier.fillMaxSize().clearAndSetSemantics {})
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.55f))
                         .clickable { onAction(ToolboxAction.ToggleRail) }
-                        .clearAndSetSemantics {},
+                        .testTag("toolbox-scrim")
+                        .semantics {
+                            contentDescription = scrimDescription
+                            role = Role.Button
+                        },
                 )
                 ToolboxNavigation(
                     state = state,
@@ -151,6 +157,7 @@ private fun ToolboxNavigation(
         modifier = modifier
             .width(width)
             .fillMaxHeight()
+            .testTag("toolbox-rail")
             .background(Surface)
             .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
@@ -181,6 +188,7 @@ private fun ToolboxNavigation(
             onClick = {
                 onAction(ToolboxAction.SelectDestination(ToolboxDestination.Home))
             },
+            testTag = "toolbox-navigation-home",
         )
         LazyColumn(
             modifier = Modifier
@@ -199,6 +207,7 @@ private fun ToolboxNavigation(
                             ToolboxAction.SelectDestination(ToolboxDestination.Tool(feature.id)),
                         )
                     },
+                    testTag = "toolbox-navigation-${feature.id}",
                 )
             }
         }
@@ -210,6 +219,7 @@ private fun ToolboxNavigation(
             onClick = {
                 onAction(ToolboxAction.SelectDestination(ToolboxDestination.Settings))
             },
+            testTag = "toolbox-navigation-settings",
         )
     }
 }
@@ -221,6 +231,7 @@ private fun NavigationEntry(
     expanded: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
+    testTag: String,
 ) {
     Row(
         modifier = Modifier
@@ -229,8 +240,10 @@ private fun NavigationEntry(
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) SurfaceBorder else Color.Transparent)
             .clickable(onClick = onClick)
+            .testTag(testTag)
             .semantics {
                 role = Role.Button
+                this.selected = selected
                 if (!expanded) contentDescription = title
             }
             .padding(horizontal = 12.dp, vertical = 8.dp),
