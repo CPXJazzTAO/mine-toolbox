@@ -1,5 +1,10 @@
 package com.mine.toolbox.core.favorites
 
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -41,5 +46,47 @@ class FavoriteToolOrderTest {
         repository.move(-1, 1)
 
         assertEquals(listOf("text", "http"), repository.visibleIds.value)
+    }
+
+    @Test
+    fun `concurrent visibility updates keep every added id`() = runTest {
+        val repository = InMemoryFavoriteToolsRepository(listOf("text"))
+
+        repeat(100) {
+            repository.runConcurrentVisibilityUpdates("http-$it", "qr-$it")
+        }
+
+        assertEquals(
+            buildList {
+                add("text")
+                repeat(100) {
+                    add("http-$it")
+                    add("qr-$it")
+                }
+            }.toSet(),
+            repository.visibleIds.value.toSet(),
+        )
+    }
+
+    private suspend fun InMemoryFavoriteToolsRepository.runConcurrentVisibilityUpdates(
+        firstId: String,
+        secondId: String,
+    ) = coroutineScope {
+        val ready = CountDownLatch(2)
+        val start = CountDownLatch(1)
+        val first = async(Dispatchers.Default) {
+            ready.countDown()
+            start.await()
+            setVisible(firstId, true)
+        }
+        val second = async(Dispatchers.Default) {
+            ready.countDown()
+            start.await()
+            setVisible(secondId, true)
+        }
+
+        ready.await()
+        start.countDown()
+        awaitAll(first, second)
     }
 }

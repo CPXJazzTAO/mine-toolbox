@@ -6,6 +6,11 @@ import com.mine.toolbox.core.tool.ToolCategory
 import com.mine.toolbox.core.tool.ToolFeature
 import com.mine.toolbox.core.tool.ToolIconKey
 import com.mine.toolbox.core.tool.ToolRegistry
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,7 +31,9 @@ class SharedPreferencesFavoriteToolsRepositoryTest {
 
     @Test
     fun recreatedRepositoryRestoresVisibleIdOrder() = runTest {
-        val registry = ToolRegistry(listOf(feature("text"), feature("qr")))
+        val registry = ToolRegistry(
+            listOf(feature("text", defaultVisible = true), feature("qr", defaultVisible = true)),
+        )
         val repository = SharedPreferencesFavoriteToolsRepository(context, registry)
         repository.move(1, 0)
 
@@ -35,12 +42,81 @@ class SharedPreferencesFavoriteToolsRepositoryTest {
         assertEquals(listOf("qr", "text"), recreatedRepository.visibleIds.value)
     }
 
-    private fun feature(id: String) = ToolFeature(
+    @Test
+    fun concurrentVisibilityUpdatesPersistEveryAddedId() = runTest {
+        val registry = ToolRegistry(
+            buildList {
+                add(feature("text", defaultVisible = true))
+                repeat(100) {
+                    add(feature("http-$it"))
+                    add(feature("qr-$it"))
+                }
+            },
+        )
+        val repository = SharedPreferencesFavoriteToolsRepository(context, registry)
+
+        repeat(100) {
+            repository.runConcurrentVisibilityUpdates("http-$it", "qr-$it")
+        }
+
+        assertEquals(
+            buildList {
+                add("text")
+                repeat(100) {
+                    add("http-$it")
+                    add("qr-$it")
+                }
+            }.toSet(),
+            SharedPreferencesFavoriteToolsRepository(context, registry).visibleIds.value.toSet(),
+        )
+    }
+
+    @Test
+    fun corruptedPreferenceValuesRecoverToDefaults() {
+        val registry = ToolRegistry(listOf(feature("text", defaultVisible = true), feature("qr")))
+        val preferences = context.getSharedPreferences("favorite_tools", android.content.Context.MODE_PRIVATE)
+
+        preferences.edit().putInt("visible_ids_v1", 42).commit()
+        assertEquals(
+            listOf("text"),
+            SharedPreferencesFavoriteToolsRepository(context, registry).visibleIds.value,
+        )
+
+        preferences.edit().putString("visible_ids_v1", "not json").commit()
+        assertEquals(
+            listOf("text"),
+            SharedPreferencesFavoriteToolsRepository(context, registry).visibleIds.value,
+        )
+    }
+
+    private suspend fun SharedPreferencesFavoriteToolsRepository.runConcurrentVisibilityUpdates(
+        firstId: String,
+        secondId: String,
+    ) = coroutineScope {
+        val ready = CountDownLatch(2)
+        val start = CountDownLatch(1)
+        val first = async(Dispatchers.Default) {
+            ready.countDown()
+            start.await()
+            setVisible(firstId, true)
+        }
+        val second = async(Dispatchers.Default) {
+            ready.countDown()
+            start.await()
+            setVisible(secondId, true)
+        }
+
+        ready.await()
+        start.countDown()
+        awaitAll(first, second)
+    }
+
+    private fun feature(id: String, defaultVisible: Boolean = false) = ToolFeature(
         id = id,
         titleRes = 1,
         iconKey = ToolIconKey.TEXT,
         category = ToolCategory.GENERAL,
-        defaultVisible = true,
+        defaultVisible = defaultVisible,
         content = {},
     )
 }

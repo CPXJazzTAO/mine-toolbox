@@ -5,6 +5,8 @@ import com.mine.toolbox.core.tool.ToolRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 
 class SharedPreferencesFavoriteToolsRepository(
@@ -22,6 +24,7 @@ class SharedPreferencesFavoriteToolsRepository(
     private val mutableVisibleIds = MutableStateFlow(
         resolveVisibleIds(readSavedIds(), registryIds, defaultVisibleIds),
     )
+    private val mutationMutex = Mutex()
 
     init {
         require(mutableVisibleIds.value.isNotEmpty())
@@ -31,22 +34,26 @@ class SharedPreferencesFavoriteToolsRepository(
     override val visibleIds: StateFlow<List<String>> = mutableVisibleIds.asStateFlow()
 
     override suspend fun setVisible(id: String, visible: Boolean) {
-        val currentIds = mutableVisibleIds.value
-        val updatedIds = when {
-            visible && id in registryIds && id !in currentIds -> currentIds + id
-            !visible && id in currentIds && currentIds.size > 1 -> currentIds - id
-            else -> currentIds
+        mutationMutex.withLock {
+            val currentIds = mutableVisibleIds.value
+            val updatedIds = when {
+                visible && id in registryIds && id !in currentIds -> currentIds + id
+                !visible && id in currentIds && currentIds.size > 1 -> currentIds - id
+                else -> currentIds
+            }
+            update(updatedIds)
         }
-        update(updatedIds)
     }
 
     override suspend fun move(fromIndex: Int, toIndex: Int) {
-        val currentIds = mutableVisibleIds.value
-        if (fromIndex !in currentIds.indices || toIndex !in currentIds.indices) return
+        mutationMutex.withLock {
+            val currentIds = mutableVisibleIds.value
+            if (fromIndex !in currentIds.indices || toIndex !in currentIds.indices) return@withLock
 
-        update(currentIds.toMutableList().apply {
-            add(toIndex, removeAt(fromIndex))
-        })
+            update(currentIds.toMutableList().apply {
+                add(toIndex, removeAt(fromIndex))
+            })
+        }
     }
 
     private fun update(ids: List<String>) {
@@ -55,8 +62,8 @@ class SharedPreferencesFavoriteToolsRepository(
     }
 
     private fun readSavedIds(): List<String> {
-        val rawIds = preferences.getString(VISIBLE_IDS_KEY, null) ?: return emptyList()
         return runCatching {
+            val rawIds = preferences.getString(VISIBLE_IDS_KEY, null) ?: return emptyList()
             val array = JSONArray(rawIds)
             List(array.length()) { index -> array.getString(index) }
         }.getOrDefault(emptyList())
