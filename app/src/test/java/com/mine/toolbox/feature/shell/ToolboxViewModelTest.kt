@@ -1,26 +1,44 @@
 package com.mine.toolbox.feature.shell
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import com.mine.toolbox.core.favorites.InMemoryFavoriteToolsRepository
 import com.mine.toolbox.core.tool.ToolCategory
 import com.mine.toolbox.core.tool.ToolFeature
 import com.mine.toolbox.core.tool.ToolIconKey
 import com.mine.toolbox.core.tool.ToolRegistry
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ToolboxViewModelTest {
+    private val mainDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(mainDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
     @Test
     fun `hiding selected tool returns home`() = runTest {
         val favorites = InMemoryFavoriteToolsRepository(listOf("text", "qr"))
-        val viewModel = toolboxViewModel(favorites, backgroundScope)
+        val viewModel = toolboxViewModel(favorites)
 
         viewModel.select(ToolboxDestination.Tool("qr"))
         viewModel.setToolVisible("qr", false)
@@ -31,7 +49,7 @@ class ToolboxViewModelTest {
 
     @Test
     fun `back collapses rail before navigating`() = runTest {
-        val viewModel = toolboxViewModel(scope = backgroundScope)
+        val viewModel = toolboxViewModel()
 
         viewModel.select(ToolboxDestination.Tool("text"))
         viewModel.toggleRail()
@@ -43,7 +61,7 @@ class ToolboxViewModelTest {
 
     @Test
     fun `back navigates history then home then lets system handle it`() = runTest {
-        val viewModel = toolboxViewModel(scope = backgroundScope)
+        val viewModel = toolboxViewModel()
 
         viewModel.select(ToolboxDestination.Tool("text"))
         viewModel.select(ToolboxDestination.Settings)
@@ -60,7 +78,6 @@ class ToolboxViewModelTest {
         val savedStateHandle = SavedStateHandle()
         val firstViewModel = toolboxViewModel(
             savedStateHandle = savedStateHandle,
-            scope = backgroundScope,
         )
 
         firstViewModel.select(ToolboxDestination.Tool("qr"))
@@ -68,7 +85,6 @@ class ToolboxViewModelTest {
 
         val restoredViewModel = toolboxViewModel(
             savedStateHandle = savedStateHandle,
-            scope = backgroundScope,
         )
 
         assertEquals(ToolboxDestination.Tool("qr"), restoredViewModel.uiState.value.destination)
@@ -78,7 +94,7 @@ class ToolboxViewModelTest {
     @Test
     fun `visible tools use registered metadata in favorite order`() = runTest {
         val favorites = InMemoryFavoriteToolsRepository(listOf("qr", "missing", "text"))
-        val viewModel = toolboxViewModel(favorites, backgroundScope)
+        val viewModel = toolboxViewModel(favorites)
 
         assertEquals(listOf("qr", "text"), viewModel.uiState.value.visibleTools.map(ToolFeature::id))
     }
@@ -86,7 +102,7 @@ class ToolboxViewModelTest {
     @Test
     fun `moving a tool updates its visible order`() = runTest {
         val favorites = InMemoryFavoriteToolsRepository(listOf("text", "qr"))
-        val viewModel = toolboxViewModel(favorites, backgroundScope)
+        val viewModel = toolboxViewModel(favorites)
 
         viewModel.moveTool(0, 1)
         advanceUntilIdle()
@@ -94,15 +110,50 @@ class ToolboxViewModelTest {
         assertEquals(listOf("qr", "text"), viewModel.uiState.value.visibleTools.map(ToolFeature::id))
     }
 
+    @Test
+    fun `favorite update interleaved with selection retains the later destination`() = runTest {
+        val favorites = InMemoryFavoriteToolsRepository(listOf("text", "qr"))
+        val viewModel = toolboxViewModel(favorites)
+
+        viewModel.select(ToolboxDestination.Tool("qr"))
+        viewModel.setToolVisible("qr", false)
+        viewModel.select(ToolboxDestination.Settings)
+        advanceUntilIdle()
+
+        assertEquals(ToolboxDestination.Settings, viewModel.uiState.value.destination)
+        assertEquals(listOf("text"), viewModel.uiState.value.visibleTools.map(ToolFeature::id))
+    }
+
+    @Test
+    fun `double rail toggle leaves history available for back navigation`() = runTest {
+        val viewModel = toolboxViewModel()
+
+        viewModel.select(ToolboxDestination.Tool("text"))
+        viewModel.select(ToolboxDestination.Settings)
+        viewModel.toggleRail()
+        viewModel.toggleRail()
+
+        assertFalse(viewModel.uiState.value.railExpanded)
+        assertTrue(viewModel.handleBack())
+        assertEquals(ToolboxDestination.Tool("text"), viewModel.uiState.value.destination)
+        assertTrue(viewModel.handleBack())
+        assertEquals(ToolboxDestination.Home, viewModel.uiState.value.destination)
+    }
+
+    @Test
+    fun `shell state is lifecycle owned`() = runTest {
+        val viewModel: ViewModel = toolboxViewModel()
+
+        assertEquals(ToolboxViewModel::class, viewModel::class)
+    }
+
     private fun toolboxViewModel(
         favorites: InMemoryFavoriteToolsRepository = InMemoryFavoriteToolsRepository(listOf("text", "qr")),
-        scope: CoroutineScope,
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ): ToolboxViewModel = ToolboxViewModel(
         registry = ToolRegistry(listOf(feature("text"), feature("qr"))),
         favorites = favorites,
         savedStateHandle = savedStateHandle,
-        scope = scope,
     )
 
     private fun feature(id: String) = ToolFeature(

@@ -1,11 +1,11 @@
 package com.mine.toolbox.feature.shell
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.mine.toolbox.core.favorites.FavoriteToolsRepository
 import com.mine.toolbox.core.tool.ToolFeature
 import com.mine.toolbox.core.tool.ToolRegistry
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,22 +15,25 @@ class ToolboxViewModel(
     private val registry: ToolRegistry,
     private val favorites: FavoriteToolsRepository,
     private val savedStateHandle: SavedStateHandle,
-    private val scope: CoroutineScope,
-) {
+) : ViewModel() {
+    private val stateLock = Any()
     private val history = ArrayDeque<ToolboxDestination>()
-    private val mutableUiState = MutableStateFlow(
-        ToolboxUiState(
-            destination = restoredDestination(),
-            railExpanded = savedStateHandle[RAIL_EXPANDED_KEY] ?: false,
-            visibleTools = visibleToolsFor(favorites.visibleIds.value),
-        ),
-    )
-
-    val uiState: StateFlow<ToolboxUiState> = mutableUiState.asStateFlow()
+    private val mutableUiState: MutableStateFlow<ToolboxUiState>
+    val uiState: StateFlow<ToolboxUiState>
 
     init {
-        persistState(mutableUiState.value)
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val initialVisibleTools = visibleToolsFor(favorites.visibleIds.value)
+        val initialState = synchronized(stateLock) {
+            ToolboxUiState(
+                destination = normalizeDestination(restoredDestination(), initialVisibleTools),
+                railExpanded = savedStateHandle[RAIL_EXPANDED_KEY] ?: false,
+                visibleTools = initialVisibleTools,
+            ).also(::persistStateLocked)
+        }
+        mutableUiState = MutableStateFlow(initialState)
+        uiState = mutableUiState.asStateFlow()
+
+        viewModelScope.launch {
             favorites.visibleIds.collect { ids ->
                 updateVisibleTools(ids)
             }
@@ -38,62 +41,66 @@ class ToolboxViewModel(
     }
 
     fun select(destination: ToolboxDestination) {
-        val selected = normalizeDestination(destination, mutableUiState.value.visibleTools)
-        val current = mutableUiState.value.destination
-        if (selected == current) return
+        synchronized(stateLock) {
+            val selected = normalizeDestination(destination, mutableUiState.value.visibleTools)
+            val current = mutableUiState.value.destination
+            if (selected == current) return
 
-        history.addLast(current)
-        updateState { it.copy(destination = selected) }
+            history.addLast(current)
+            updateStateLocked { it.copy(destination = selected) }
+        }
     }
 
     fun toggleRail() {
-        updateState { it.copy(railExpanded = !it.railExpanded) }
+        synchronized(stateLock) {
+            updateStateLocked { it.copy(railExpanded = !it.railExpanded) }
+        }
     }
 
     fun setToolVisible(id: String, visible: Boolean) {
         if (registry.find(id) == null) return
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        viewModelScope.launch {
             favorites.setVisible(id, visible)
-            updateVisibleTools(favorites.visibleIds.value)
         }
     }
 
     fun moveTool(from: Int, to: Int) {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        viewModelScope.launch {
             favorites.move(from, to)
-            updateVisibleTools(favorites.visibleIds.value)
         }
     }
 
-    fun handleBack(): Boolean {
+    fun handleBack(): Boolean = synchronized(stateLock) {
         val state = mutableUiState.value
         if (state.railExpanded) {
-            updateState { it.copy(railExpanded = false) }
-            return true
+            updateStateLocked { it.copy(railExpanded = false) }
+            return@synchronized true
         }
 
         while (history.isNotEmpty()) {
             val destination = normalizeDestination(history.removeLast(), state.visibleTools)
             if (destination != state.destination) {
-                updateState { it.copy(destination = destination) }
-                return true
+                updateStateLocked { it.copy(destination = destination) }
+                return@synchronized true
             }
         }
 
         if (state.destination != ToolboxDestination.Home) {
-            updateState { it.copy(destination = ToolboxDestination.Home) }
-            return true
+            updateStateLocked { it.copy(destination = ToolboxDestination.Home) }
+            return@synchronized true
         }
-        return false
+        false
     }
 
     private fun visibleToolsFor(ids: List<String>) = ids.mapNotNull(registry::find)
 
     private fun updateVisibleTools(ids: List<String>) {
         val visibleTools = visibleToolsFor(ids)
-        val destination = normalizeDestination(mutableUiState.value.destination, visibleTools)
-        updateState { state ->
-            state.copy(destination = destination, visibleTools = visibleTools)
+        synchronized(stateLock) {
+            val destination = normalizeDestination(mutableUiState.value.destination, visibleTools)
+            updateStateLocked { state ->
+                state.copy(destination = destination, visibleTools = visibleTools)
+            }
         }
     }
 
@@ -119,11 +126,11 @@ class ToolboxViewModel(
         else -> ToolboxDestination.Home
     }
 
-    private fun updateState(transform: (ToolboxUiState) -> ToolboxUiState) {
-        mutableUiState.value = transform(mutableUiState.value).also(::persistState)
+    private fun updateStateLocked(transform: (ToolboxUiState) -> ToolboxUiState) {
+        mutableUiState.value = transform(mutableUiState.value).also(::persistStateLocked)
     }
 
-    private fun persistState(state: ToolboxUiState) {
+    private fun persistStateLocked(state: ToolboxUiState) {
         savedStateHandle[RAIL_EXPANDED_KEY] = state.railExpanded
         when (val destination = state.destination) {
             ToolboxDestination.Home -> {
