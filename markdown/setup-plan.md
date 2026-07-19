@@ -323,12 +323,14 @@ git commit -m "feat: add toolbox home state"
 - Create: `app/src/main/java/com/mine/toolbox/feature/home/HomeScreen.kt`
 - Create: `app/src/main/java/com/mine/toolbox/ui/theme/ToolboxTheme.kt`
 - Modify: `app/src/main/java/com/mine/toolbox/MainActivity.kt`
+- Modify: `gradle/libs.versions.toml`
+- Modify: `app/build.gradle.kts`
 - Modify: `app/src/main/res/values/strings.xml`
 - Create: `app/src/androidTest/java/com/mine/toolbox/feature/home/HomeScreenTest.kt`
 
 **Interfaces:**
 - Consumes: `HomeUiState` 与 `ToolEntry`。
-- Produces: `HomeScreen(state: HomeUiState, onToolClick: (String) -> Unit)`。
+- Produces: `HomeScreen(state: HomeUiState, memoText: String, onMemoTextChange: (String) -> Unit, onMemoSubmit: () -> Unit, onToolClick: (String) -> Unit, onSettingsClick: () -> Unit)`。
 
 - [ ] **Step 1: 编写失败的 Compose 测试**
 
@@ -344,7 +346,11 @@ class HomeScreenTest {
                     mode = RunMode.LOCAL,
                     tools = listOf(ToolEntry("text", "文本处理"), ToolEntry("memo", "AI 备忘录")),
                 ),
+                memoText = "",
+                onMemoTextChange = {},
+                onMemoSubmit = {},
                 onToolClick = {},
+                onSettingsClick = {},
             )
         }
         composeRule.onNodeWithText("本地模式").assertIsDisplayed()
@@ -364,7 +370,9 @@ Expected: FAIL，原因是 `HomeScreen` 尚不存在。
 
 - [ ] **Step 3: 实现最小首页**
 
-`HomeScreen` 使用 `Scaffold`、标题“我的工具箱”、模式标签和 `LazyVerticalGrid` 展示工具按钮。`ToolboxTheme` 使用 Material 3 默认亮暗配色，不在此任务发明品牌视觉。`MainActivity` 创建内存模式仓库与首页 ViewModel，并收集 `uiState` 渲染首页。
+严格按 `markdown/visual-design.md` 和 `markdown/assets/home-screen-dark-ai-first.png` 实现。`HomeScreen` 使用可滚动 `Scaffold`，依次展示标题“个人工具箱”、本地模式、AI 备忘录输入、安全说明和三列工具网格。使用文档指定的深色、青绿与本地状态颜色；图标来自 AndroidX Material Icons Extended，不得使用 Emoji、自绘 SVG 或文本符号。空输入禁用提交，工具与设置通过回调响应。`ToolboxTheme` 定义文档中的颜色令牌并以深色为默认视觉基准。`MainActivity` 创建内存模式仓库与首页 ViewModel，收集 `uiState`，并持有当前备忘录输入状态；本任务不调用 AI、不导航到新页面。
+
+在版本目录和应用模块加入 `androidx.compose.material:material-icons-extended`，版本由 Compose BOM 管理。
 
 - [ ] **Step 4: 运行完整验证**
 
@@ -372,11 +380,11 @@ Expected: FAIL，原因是 `HomeScreen` 尚不存在。
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:connectedDebugAndroidTest lintDebug
 ```
 
-Expected: `BUILD SUCCESSFUL`；本地模式标签和工具入口测试通过。
+Expected: `BUILD SUCCESSFUL`；本地模式、AI 输入、空输入禁用提交、五个工具入口与点击回调测试通过。
 
 - [ ] **Step 5: 真机冒烟检查**
 
-在 API 36 真机或模拟器安装 Debug APK，确认应用可启动、首页显示五个工具入口、旋转或重建 Activity 后不崩溃。记录设备型号与系统版本到提交说明。
+在 API 36 真机或模拟器安装 Debug APK，以 390 × 844 截图并与 `markdown/assets/home-screen-dark-ai-first.png` 比较；确认应用可启动、首页显示 AI 输入与五个工具入口、旋转或重建 Activity 后不崩溃。将比较结论写入 `markdown/design-qa.md`；只有 `final result: passed` 才能完成任务。
 
 - [ ] **Step 6: 提交**
 
