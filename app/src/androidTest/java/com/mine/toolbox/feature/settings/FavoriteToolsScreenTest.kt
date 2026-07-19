@@ -6,13 +6,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
 class FavoriteToolsScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
@@ -87,10 +93,8 @@ class FavoriteToolsScreenTest {
             }
         }
 
-        val moveUp = composeRule.onNodeWithContentDescription("拖动二维码排序")
-            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
-            .single { it.label == "上移" }
-        composeRule.runOnIdle { check(moveUp.action()) }
+        composeRule.onNodeWithContentDescription("拖动二维码排序")
+            .performCustomAccessibilityActionWithLabel("上移")
 
         assertEquals(1 to 0, moved)
         val qrTop = composeRule.onNodeWithText("二维码").fetchSemanticsNode().boundsInRoot.top
@@ -119,6 +123,24 @@ class FavoriteToolsScreenTest {
     }
 
     @Test
+    fun hidden_tool_handle_has_no_executable_sort_actions() {
+        composeRule.setContent {
+            ToolboxTheme {
+                FavoriteToolsScreen(
+                    tools = testTools,
+                    visibleIds = listOf("text", "qr"),
+                    onVisibilityChange = { _, _ -> },
+                    onMove = { _, _ -> },
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("拖动文件快传排序")
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+    }
+
+    @Test
     fun long_press_drag_past_half_a_row_moves_once() {
         val moves = mutableListOf<Pair<Int, Int>>()
         composeRule.setContent {
@@ -133,7 +155,9 @@ class FavoriteToolsScreenTest {
         }
 
         val handle = composeRule.onNodeWithContentDescription("拖动二维码排序")
-        val dragDistance = handle.fetchSemanticsNode().boundsInRoot.height / 2f + 1f
+        val rowHeight = composeRule.onNodeWithTag("favorite-tool-row-qr")
+            .fetchSemanticsNode().boundsInRoot.height
+        val dragDistance = rowHeight / 2f + 1f
         handle.performTouchInput {
             down(center)
             advanceEventTime(600L)

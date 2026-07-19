@@ -21,15 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.EventNote
-import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubble
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -41,7 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -53,7 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.mine.toolbox.R
 import com.mine.toolbox.core.model.RunMode
 import com.mine.toolbox.core.tool.ToolFeature
-import com.mine.toolbox.core.tool.ToolIconKey
+import com.mine.toolbox.ui.tool.imageVector
 import com.mine.toolbox.ui.theme.Background
 import com.mine.toolbox.ui.theme.Primary
 import com.mine.toolbox.ui.theme.PrimarySoft
@@ -96,7 +90,6 @@ fun HomeScreen(
         }
     }
 }
-
 @Composable
 private fun HomeHeader(mode: RunMode, onSettingsClick: () -> Unit) {
     Row(
@@ -297,7 +290,7 @@ private fun ToolItem(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = toolIcon(tool.iconKey),
+                imageVector = tool.iconKey.imageVector(),
                 contentDescription = null,
                 tint = PrimarySoft,
                 modifier = Modifier.size(32.dp),
@@ -312,12 +305,4 @@ private fun ToolItem(
             lineHeight = 20.sp,
         )
     }
-}
-
-private fun toolIcon(iconKey: ToolIconKey): ImageVector = when (iconKey) {
-    ToolIconKey.TEXT -> Icons.Outlined.Description
-    ToolIconKey.TRANSFER -> Icons.AutoMirrored.Outlined.Send
-    ToolIconKey.HTTP -> Icons.Outlined.Code
-    ToolIconKey.QR -> Icons.Outlined.QrCode
-    ToolIconKey.MEMO -> Icons.AutoMirrored.Outlined.EventNote
 }

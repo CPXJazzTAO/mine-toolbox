@@ -18,14 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.EventNote
-import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mine.toolbox.R
 import com.mine.toolbox.core.tool.ToolFeature
-import com.mine.toolbox.core.tool.ToolIconKey
 import com.mine.toolbox.core.tool.ToolRegistry
 import com.mine.toolbox.feature.home.HomeScreen
 import com.mine.toolbox.feature.home.HomeUiState
@@ -64,6 +58,7 @@ import com.mine.toolbox.ui.theme.Surface
 import com.mine.toolbox.ui.theme.SurfaceBorder
 import com.mine.toolbox.ui.theme.TextPrimary
 import com.mine.toolbox.ui.theme.TextSecondary
+import com.mine.toolbox.ui.tool.imageVector
 
 sealed interface ToolboxAction {
     data object ToggleRail : ToolboxAction
@@ -199,7 +194,7 @@ private fun ToolboxNavigation(
             items(state.visibleTools, key = ToolFeature::id) { feature ->
                 NavigationEntry(
                     title = stringResource(feature.titleRes),
-                    icon = toolIcon(feature.iconKey),
+                    icon = feature.iconKey.imageVector(),
                     expanded = state.railExpanded,
                     selected = state.destination == ToolboxDestination.Tool(feature.id),
                     onClick = {
@@ -266,12 +261,4 @@ private fun NavigationEntry(
             )
         }
     }
-}
-
-private fun toolIcon(iconKey: ToolIconKey): ImageVector = when (iconKey) {
-    ToolIconKey.TEXT -> Icons.Outlined.Description
-    ToolIconKey.TRANSFER -> Icons.AutoMirrored.Outlined.Send
-    ToolIconKey.HTTP -> Icons.Outlined.Code
-    ToolIconKey.QR -> Icons.Outlined.QrCode
-    ToolIconKey.MEMO -> Icons.AutoMirrored.Outlined.EventNote
 }
