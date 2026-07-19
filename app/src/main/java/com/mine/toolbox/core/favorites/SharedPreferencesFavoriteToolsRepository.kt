@@ -24,18 +24,16 @@ class SharedPreferencesFavoriteToolsRepository(
     private val mutableVisibleIds = MutableStateFlow(
         resolveVisibleIds(readSavedIds(), registryIds, defaultVisibleIds),
     )
-    private val mutationMutex = Mutex()
 
     init {
         require(mutableVisibleIds.value.isNotEmpty())
-        persist(mutableVisibleIds.value)
     }
 
     override val visibleIds: StateFlow<List<String>> = mutableVisibleIds.asStateFlow()
 
     override suspend fun setVisible(id: String, visible: Boolean) {
-        mutationMutex.withLock {
-            val currentIds = mutableVisibleIds.value
+        preferencesMutex.withLock {
+            val currentIds = resolveVisibleIds(readSavedIds(), registryIds, defaultVisibleIds)
             val updatedIds = when {
                 visible && id in registryIds && id !in currentIds -> currentIds + id
                 !visible && id in currentIds && currentIds.size > 1 -> currentIds - id
@@ -46,8 +44,8 @@ class SharedPreferencesFavoriteToolsRepository(
     }
 
     override suspend fun move(fromIndex: Int, toIndex: Int) {
-        mutationMutex.withLock {
-            val currentIds = mutableVisibleIds.value
+        preferencesMutex.withLock {
+            val currentIds = resolveVisibleIds(readSavedIds(), registryIds, defaultVisibleIds)
             if (fromIndex !in currentIds.indices || toIndex !in currentIds.indices) return@withLock
 
             update(currentIds.toMutableList().apply {
@@ -77,5 +75,6 @@ class SharedPreferencesFavoriteToolsRepository(
     private companion object {
         const val PREFERENCES_NAME = "favorite_tools"
         const val VISIBLE_IDS_KEY = "visible_ids_v1"
+        val preferencesMutex = Mutex()
     }
 }

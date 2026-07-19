@@ -72,6 +72,31 @@ class SharedPreferencesFavoriteToolsRepositoryTest {
     }
 
     @Test
+    fun independentRepositoriesMergeConcurrentUpdatesBeforeRecreation() = runTest {
+        val registry = ToolRegistry(
+            listOf(
+                feature("text", defaultVisible = true),
+                feature("http"),
+                feature("qr"),
+            ),
+        )
+        val firstRepository = SharedPreferencesFavoriteToolsRepository(context, registry)
+        val secondRepository = SharedPreferencesFavoriteToolsRepository(context, registry)
+
+        runConcurrentVisibilityUpdates(
+            firstRepository,
+            "http",
+            secondRepository,
+            "qr",
+        )
+
+        val restoredIds = SharedPreferencesFavoriteToolsRepository(context, registry).visibleIds.value
+        assertEquals("text", restoredIds.first())
+        assertEquals(listOf("text", "http", "qr").toSet(), restoredIds.toSet())
+        assertEquals(3, restoredIds.size)
+    }
+
+    @Test
     fun corruptedPreferenceValuesRecoverToDefaults() {
         val registry = ToolRegistry(listOf(feature("text", defaultVisible = true), feature("qr")))
         val preferences = context.getSharedPreferences("favorite_tools", android.content.Context.MODE_PRIVATE)
@@ -92,18 +117,25 @@ class SharedPreferencesFavoriteToolsRepositoryTest {
     private suspend fun SharedPreferencesFavoriteToolsRepository.runConcurrentVisibilityUpdates(
         firstId: String,
         secondId: String,
+    ) = runConcurrentVisibilityUpdates(this, firstId, this, secondId)
+
+    private suspend fun runConcurrentVisibilityUpdates(
+        firstRepository: SharedPreferencesFavoriteToolsRepository,
+        firstId: String,
+        secondRepository: SharedPreferencesFavoriteToolsRepository,
+        secondId: String,
     ) = coroutineScope {
         val ready = CountDownLatch(2)
         val start = CountDownLatch(1)
         val first = async(Dispatchers.Default) {
             ready.countDown()
             start.await()
-            setVisible(firstId, true)
+            firstRepository.setVisible(firstId, true)
         }
         val second = async(Dispatchers.Default) {
             ready.countDown()
             start.await()
-            setVisible(secondId, true)
+            secondRepository.setVisible(secondId, true)
         }
 
         ready.await()
