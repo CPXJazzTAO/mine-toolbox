@@ -6,16 +6,16 @@
 
 **Architecture:** 使用单 Activity、Jetpack Compose 和按功能分包的单模块结构。业务状态通过接口与实现分离，首阶段只实现本地模式状态，不提前引入数据库、网络、AI 或同步依赖。
 
-**Tech Stack:** Kotlin 2.3.21、Jetpack Compose、Material 3、AGP 9.2、Gradle 9.4.1、JDK 17、JUnit 4。
+**Tech Stack:** Kotlin 2.3.21、Jetpack Compose、Material 3、AGP 9.1、Gradle 9.3.1、JDK 17、JUnit 4。
 
 ## Global Constraints
 
 - 应用 ID：`com.mine.toolbox`。
 - 根项目名：`MineToolbox`。
-- `minSdk = 26`、`targetSdk = 36`、`compileSdk = 37`。
-- Compose BOM：`2026.06.00`。
+- `minSdk = 26`、`targetSdk = 36`、`compileSdk = 36`。
+- Compose BOM：`2025.12.00`。
 - 所有依赖版本集中在 `gradle/libs.versions.toml`。
-- 使用 AGP 9.2 内置 Kotlin，不应用 `org.jetbrains.kotlin.android` 插件。
+- 使用 AGP 9.1 内置 Kotlin，不应用 `org.jetbrains.kotlin.android` 插件。
 - 首阶段只创建 `app` 模块，不加入数据库、AI、同步和文件传输实现。
 - 不提交密钥、令牌、签名文件、`local.properties` 或真实服务器地址。
 - 每个任务必须通过对应测试与 `lintDebug` 后提交。
@@ -76,7 +76,7 @@ MineToolbox/
 - Create: `app/src/main/res/values/strings.xml`
 
 **Interfaces:**
-- Consumes: JDK 17、Android SDK 37、Gradle 9.4.1。
+- Consumes: JDK 17、Android SDK 36、Gradle 9.3.1。
 - Produces: 可安装的 `app-debug.apk` 与 `ToolboxApplication` 进程入口。
 
 - [ ] **Step 1: 创建版本目录和根构建配置**
@@ -85,9 +85,9 @@ MineToolbox/
 
 ```toml
 [versions]
-agp = "9.2.0"
+agp = "9.1.0"
 kotlin = "2.3.21"
-compose-bom = "2026.06.00"
+compose-bom = "2025.12.00"
 activity-compose = "1.13.0"
 lifecycle = "2.10.0"
 junit = "4.13.2"
@@ -121,7 +121,7 @@ compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "
 ```kotlin
 android {
     namespace = "com.mine.toolbox"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mine.toolbox"
