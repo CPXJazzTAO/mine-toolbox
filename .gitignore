@@ -4,6 +4,7 @@
 # Android local environment and generated outputs
 local.properties
 .gradle/
+.kotlin/
 **/build/
 *.jks
 *.keystore
