@@ -83,7 +83,12 @@ class ToolboxShellTest {
     private fun TestShell(width: Dp) {
         val registry = remember { DefaultToolRegistry.create() }
         var state by remember {
-            mutableStateOf(ToolboxUiState(visibleTools = registry.all))
+            mutableStateOf(
+                ToolboxUiState(
+                    allTools = registry.all,
+                    visibleTools = registry.all,
+                ),
+            )
         }
         Box(Modifier.requiredSize(width, 700.dp)) {
             ToolboxTheme {
@@ -93,6 +98,16 @@ class ToolboxShellTest {
                         state = when (action) {
                             ToolboxAction.ToggleRail -> state.copy(railExpanded = !state.railExpanded)
                             is ToolboxAction.SelectDestination -> state.copy(destination = action.destination)
+                            is ToolboxAction.SetToolVisible -> state.copy(
+                                visibleTools = state.visibleTools.filterNot { tool ->
+                                    !action.visible && tool.id == action.id
+                                },
+                            )
+                            is ToolboxAction.MoveTool -> state.copy(
+                                visibleTools = state.visibleTools.toMutableList().apply {
+                                    add(action.toIndex, removeAt(action.fromIndex))
+                                },
+                            )
                         }
                     },
                 )

@@ -74,6 +74,22 @@ class ToolboxViewModelTest {
     }
 
     @Test
+    fun `can handle back reflects rail destination and history`() = runTest {
+        val viewModel = toolboxViewModel()
+
+        assertFalse(viewModel.canHandleBack)
+
+        viewModel.select(ToolboxDestination.Tool("text"))
+        assertTrue(viewModel.canHandleBack)
+
+        assertTrue(viewModel.handleBack())
+        assertFalse(viewModel.canHandleBack)
+
+        viewModel.toggleRail()
+        assertTrue(viewModel.canHandleBack)
+    }
+
+    @Test
     fun `state restores selected destination and rail expansion`() = runTest {
         val savedStateHandle = SavedStateHandle()
         val firstViewModel = toolboxViewModel(

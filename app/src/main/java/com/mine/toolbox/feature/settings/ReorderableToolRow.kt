@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mine.toolbox.R
 import com.mine.toolbox.core.tool.ToolFeature
+import com.mine.toolbox.ui.theme.TextPrimary
+import com.mine.toolbox.ui.theme.TextSecondary
 import com.mine.toolbox.ui.tool.imageVector
 
 @Composable
@@ -130,10 +132,12 @@ fun ReorderableToolRow(
         Icon(
             imageVector = tool.iconKey.imageVector(),
             contentDescription = null,
+            tint = TextSecondary,
             modifier = Modifier.size(24.dp),
         )
         Text(
             text = title,
+            color = TextPrimary,
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 12.dp),
@@ -158,6 +162,7 @@ fun ReorderableToolRow(
             Icon(
                 imageVector = Icons.Outlined.DragHandle,
                 contentDescription = null,
+                tint = TextSecondary,
                 modifier = Modifier.size(24.dp),
             )
         }

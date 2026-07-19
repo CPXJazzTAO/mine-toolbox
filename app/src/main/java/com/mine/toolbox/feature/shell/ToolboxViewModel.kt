@@ -21,12 +21,23 @@ class ToolboxViewModel(
     private val mutableUiState: MutableStateFlow<ToolboxUiState>
     val uiState: StateFlow<ToolboxUiState>
 
+    val canHandleBack: Boolean
+        get() = synchronized(stateLock) {
+            val state = mutableUiState.value
+            state.railExpanded ||
+                state.destination != ToolboxDestination.Home ||
+                history.any { destination ->
+                    normalizeDestination(destination, state.visibleTools) != state.destination
+                }
+        }
+
     init {
         val initialVisibleTools = visibleToolsFor(favorites.visibleIds.value)
         val initialState = synchronized(stateLock) {
             ToolboxUiState(
                 destination = normalizeDestination(restoredDestination(), initialVisibleTools),
                 railExpanded = savedStateHandle[RAIL_EXPANDED_KEY] ?: false,
+                allTools = registry.all,
                 visibleTools = initialVisibleTools,
             ).also(::persistStateLocked)
         }

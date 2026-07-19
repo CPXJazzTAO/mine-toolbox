@@ -18,10 +18,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mine.toolbox.core.tool.DefaultToolRegistry
+import com.mine.toolbox.ui.theme.TextPrimary
 import com.mine.toolbox.ui.theme.ToolboxTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -183,5 +185,27 @@ class FavoriteToolsScreenTest {
 
         composeRule.onNodeWithContentDescription("在侧边栏显示文本处理")
             .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun tool_name_uses_explicit_theme_text_color() {
+        composeRule.setContent {
+            ToolboxTheme {
+                FavoriteToolsScreen(
+                    tools = testTools,
+                    visibleIds = listOf("text", "qr"),
+                    onVisibilityChange = { _, _ -> },
+                    onMove = { _, _ -> },
+                )
+            }
+        }
+
+        val textLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        composeRule.onNodeWithText("文本处理")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                action(textLayouts)
+            }
+
+        assertEquals(TextPrimary, textLayouts.single().layoutInput.style.color)
     }
 }

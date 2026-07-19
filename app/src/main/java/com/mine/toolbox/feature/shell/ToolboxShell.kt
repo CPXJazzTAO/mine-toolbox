@@ -7,13 +7,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +57,7 @@ import com.mine.toolbox.core.tool.ToolFeature
 import com.mine.toolbox.core.tool.ToolRegistry
 import com.mine.toolbox.feature.home.HomeScreen
 import com.mine.toolbox.feature.home.HomeUiState
+import com.mine.toolbox.feature.settings.FavoriteToolsScreen
 import com.mine.toolbox.ui.theme.Background
 import com.mine.toolbox.ui.theme.Primary
 import com.mine.toolbox.ui.theme.Surface
@@ -63,6 +69,8 @@ import com.mine.toolbox.ui.tool.imageVector
 sealed interface ToolboxAction {
     data object ToggleRail : ToolboxAction
     data class SelectDestination(val destination: ToolboxDestination) : ToolboxAction
+    data class SetToolVisible(val id: String, val visible: Boolean) : ToolboxAction
+    data class MoveTool(val fromIndex: Int, val toIndex: Int) : ToolboxAction
 }
 
 @Composable
@@ -83,8 +91,8 @@ fun ToolboxShell(
                 .testTag("toolbox-main-content")
                 .background(Background),
         ) {
-            if (selectedFeature == null) {
-                HomeScreen(
+            when (state.destination) {
+                ToolboxDestination.Home -> HomeScreen(
                     state = HomeUiState(tools = state.visibleTools),
                     memoText = memoText,
                     onMemoTextChange = { memoText = it },
@@ -96,8 +104,19 @@ fun ToolboxShell(
                         onAction(ToolboxAction.SelectDestination(ToolboxDestination.Settings))
                     },
                 )
-            } else {
-                selectedFeature.content()
+
+                ToolboxDestination.Settings -> FavoriteToolsScreen(
+                    tools = state.allTools,
+                    visibleIds = state.visibleTools.map(ToolFeature::id),
+                    onVisibilityChange = { id, visible ->
+                        onAction(ToolboxAction.SetToolVisible(id, visible))
+                    },
+                    onMove = { fromIndex, toIndex ->
+                        onAction(ToolboxAction.MoveTool(fromIndex, toIndex))
+                    },
+                )
+
+                is ToolboxDestination.Tool -> selectedFeature?.content()
             }
         }
     }
@@ -154,6 +173,7 @@ private fun ToolboxNavigation(
             .fillMaxHeight()
             .testTag("toolbox-rail")
             .background(Surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
             .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
         val toggleDescription = stringResource(
@@ -163,6 +183,7 @@ private fun ToolboxNavigation(
             onClick = { onAction(ToolboxAction.ToggleRail) },
             modifier = Modifier
                 .align(if (state.railExpanded) Alignment.End else Alignment.CenterHorizontally)
+                .testTag("toolbox-navigation-toggle")
                 .size(48.dp),
         ) {
             Icon(
