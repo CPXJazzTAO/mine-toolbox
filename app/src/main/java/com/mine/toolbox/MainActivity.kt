@@ -2,6 +2,7 @@ package com.mine.toolbox
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
@@ -18,7 +19,11 @@ import com.mine.toolbox.ui.theme.ToolboxTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val systemBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(
+            statusBarStyle = systemBarStyle,
+            navigationBarStyle = systemBarStyle,
+        )
         val homeViewModel = HomeViewModel(InMemoryModeRepository(), lifecycleScope)
         setContent {
             val uiState by homeViewModel.uiState.collectAsState()
