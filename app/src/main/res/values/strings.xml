@@ -28,4 +28,5 @@
     <string name="favorite_tool_drag_handle">拖动%1$s排序</string>
     <string name="favorite_tool_move_up">上移</string>
     <string name="favorite_tool_move_down">下移</string>
+    <string name="favorite_tools_save_failed">无法保存常用工具设置，请重试</string>
 </resources>

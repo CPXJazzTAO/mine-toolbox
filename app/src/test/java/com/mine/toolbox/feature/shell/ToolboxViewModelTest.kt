@@ -2,14 +2,22 @@ package com.mine.toolbox.feature.shell
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import com.mine.toolbox.core.favorites.FavoriteToolsRepository
 import com.mine.toolbox.core.favorites.InMemoryFavoriteToolsRepository
 import com.mine.toolbox.core.tool.ToolCategory
 import com.mine.toolbox.core.tool.ToolFeature
 import com.mine.toolbox.core.tool.ToolIconKey
 import com.mine.toolbox.core.tool.ToolRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -142,17 +150,39 @@ class ToolboxViewModelTest {
     }
 
     @Test
-    fun `favorite update interleaved with selection retains the later destination`() = runTest {
-        val favorites = InMemoryFavoriteToolsRepository(listOf("text", "qr"))
+    fun `successful hidden tool save interleaved with settings selection returns home`() = runTest {
+        val favorites = ControlledFavoriteToolsRepository(listOf("text", "qr"))
         val viewModel = toolboxViewModel(favorites)
 
         viewModel.select(ToolboxDestination.Tool("qr"))
         viewModel.setToolVisible("qr", false)
+        runCurrent()
         viewModel.select(ToolboxDestination.Settings)
+        favorites.complete(success = true)
         advanceUntilIdle()
 
-        assertEquals(ToolboxDestination.Settings, viewModel.uiState.value.destination)
+        assertEquals(ToolboxDestination.Home, viewModel.uiState.value.destination)
         assertEquals(listOf("text"), viewModel.uiState.value.visibleTools.map(ToolFeature::id))
+    }
+
+    @Test
+    fun `failed favorite save retains selected tool and emits non blocking error`() = runTest {
+        val favorites = ControlledFavoriteToolsRepository(listOf("text", "qr"))
+        val viewModel = toolboxViewModel(favorites)
+
+        viewModel.select(ToolboxDestination.Tool("qr"))
+        viewModel.setToolVisible("qr", false)
+        runCurrent()
+
+        assertEquals(ToolboxDestination.Tool("qr"), viewModel.uiState.value.destination)
+        assertEquals(0L, viewModel.uiState.value.favoriteSaveFailureCount)
+
+        favorites.complete(success = false)
+        advanceUntilIdle()
+
+        assertEquals(ToolboxDestination.Tool("qr"), viewModel.uiState.value.destination)
+        assertEquals(listOf("text", "qr"), viewModel.uiState.value.visibleTools.map(ToolFeature::id))
+        assertEquals(1L, viewModel.uiState.value.favoriteSaveFailureCount)
     }
 
     @Test
@@ -172,14 +202,29 @@ class ToolboxViewModelTest {
     }
 
     @Test
-    fun `shell state is lifecycle owned`() = runTest {
-        val viewModel: ViewModel = toolboxViewModel()
+    fun `clearing ViewModelStore cancels favorite collection`() = runTest {
+        val favorites = InMemoryFavoriteToolsRepository(listOf("text", "qr"))
+        val store = ViewModelStore()
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = store
+        }
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                toolboxViewModel(favorites) as T
+        }
+        val viewModel = ViewModelProvider(owner, factory)[ToolboxViewModel::class.java]
+        advanceUntilIdle()
 
-        assertEquals(ToolboxViewModel::class, viewModel::class)
+        store.clear()
+        favorites.setVisible("qr", false)
+        advanceUntilIdle()
+
+        assertEquals(listOf("text", "qr"), viewModel.uiState.value.visibleTools.map(ToolFeature::id))
     }
 
     private fun toolboxViewModel(
-        favorites: InMemoryFavoriteToolsRepository = InMemoryFavoriteToolsRepository(listOf("text", "qr")),
+        favorites: FavoriteToolsRepository = InMemoryFavoriteToolsRepository(listOf("text", "qr")),
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ): ToolboxViewModel = ToolboxViewModel(
         registry = ToolRegistry(listOf(feature("text"), feature("qr"))),
@@ -195,4 +240,24 @@ class ToolboxViewModelTest {
         defaultVisible = true,
         content = {},
     )
+
+    private class ControlledFavoriteToolsRepository(
+        initialVisibleIds: List<String>,
+    ) : FavoriteToolsRepository {
+        private val mutableVisibleIds = MutableStateFlow(initialVisibleIds)
+        private val completion = CompletableDeferred<Boolean>()
+        override val visibleIds: StateFlow<List<String>> = mutableVisibleIds
+
+        override suspend fun setVisible(id: String, visible: Boolean): Boolean {
+            val success = completion.await()
+            if (success && !visible) mutableVisibleIds.value -= id
+            return success
+        }
+
+        override suspend fun move(fromIndex: Int, toIndex: Int): Boolean = true
+
+        fun complete(success: Boolean) {
+            completion.complete(success)
+        }
+    }
 }

@@ -6,4 +6,5 @@ data class ToolboxUiState(
     val destination: ToolboxDestination = ToolboxDestination.Home,
     val railExpanded: Boolean = false,
     val visibleTools: List<ToolFeature> = emptyList(),
+    val favoriteSaveFailureCount: Long = 0,
 )

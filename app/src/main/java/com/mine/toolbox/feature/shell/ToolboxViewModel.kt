@@ -82,31 +82,26 @@ class ToolboxViewModel(
 
     fun setToolVisible(id: String, visible: Boolean) {
         if (registry.find(id) == null) return
-        if (!visible) {
-            synchronized(stateLock) {
-                val hiddenDestination = ToolboxDestination.Tool(id)
-                removeUnavailableHistory(setOf(id))
-                val hidesManagedContent = mutableUiState.value.destination == hiddenDestination ||
-                    mutableUiState.value.destination == ToolboxDestination.Settings &&
-                    lastNonSettingsDestination == hiddenDestination
-                if (lastNonSettingsDestination == hiddenDestination) {
-                    lastNonSettingsDestination = ToolboxDestination.Home
-                }
-                if (hidesManagedContent) {
-                    updateStateLocked { it.copy(destination = ToolboxDestination.Home) }
-                } else {
-                    persistStateLocked(mutableUiState.value)
-                }
-            }
-        }
         viewModelScope.launch {
-            favorites.setVisible(id, visible)
+            if (!favorites.setVisible(id, visible)) {
+                recordFavoriteSaveFailure()
+            }
         }
     }
 
     fun moveTool(from: Int, to: Int) {
         viewModelScope.launch {
-            favorites.move(from, to)
+            if (!favorites.move(from, to)) {
+                recordFavoriteSaveFailure()
+            }
+        }
+    }
+
+    private fun recordFavoriteSaveFailure() {
+        synchronized(stateLock) {
+            updateStateLocked { state ->
+                state.copy(favoriteSaveFailureCount = state.favoriteSaveFailureCount + 1)
+            }
         }
     }
 

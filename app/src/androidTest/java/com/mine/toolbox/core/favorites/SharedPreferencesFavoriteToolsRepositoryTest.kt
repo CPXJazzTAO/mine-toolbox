@@ -13,14 +13,19 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONArray
 
 @RunWith(AndroidJUnit4::class)
 class SharedPreferencesFavoriteToolsRepositoryTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
+    @Before
     @After
     fun clearPreferences() {
         context.getSharedPreferences("favorite_tools", android.content.Context.MODE_PRIVATE)
@@ -40,6 +45,76 @@ class SharedPreferencesFavoriteToolsRepositoryTest {
         val recreatedRepository = SharedPreferencesFavoriteToolsRepository(context, registry)
 
         assertEquals(listOf("qr", "text"), recreatedRepository.visibleIds.value)
+    }
+
+    @Test
+    fun recreatedRepositoryKeepsDefaultToolHiddenAfterAnotherMutation() = runTest {
+        val registry = ToolRegistry(
+            listOf(
+                feature("text", defaultVisible = true),
+                feature("http", defaultVisible = true),
+                feature("qr", defaultVisible = true),
+            ),
+        )
+        val repository = SharedPreferencesFavoriteToolsRepository(context, registry)
+
+        assertTrue(repository.setVisible("qr", false))
+        assertTrue(repository.move(1, 0))
+
+        assertEquals(
+            listOf("http", "text"),
+            SharedPreferencesFavoriteToolsRepository(context, registry).visibleIds.value,
+        )
+    }
+
+    @Test
+    fun newlyRegisteredDefaultAppendsWithoutRestoringKnownHiddenTool() = runTest {
+        val originalRegistry = ToolRegistry(
+            listOf(
+                feature("text", defaultVisible = true),
+                feature("qr", defaultVisible = true),
+            ),
+        )
+        val repository = SharedPreferencesFavoriteToolsRepository(context, originalRegistry)
+        assertTrue(repository.setVisible("qr", false))
+
+        val upgradedRegistry = ToolRegistry(
+            listOf(
+                feature("text", defaultVisible = true),
+                feature("qr", defaultVisible = true),
+                feature("transfer", defaultVisible = true),
+            ),
+        )
+
+        assertEquals(
+            listOf("text", "transfer"),
+            SharedPreferencesFavoriteToolsRepository(context, upgradedRegistry).visibleIds.value,
+        )
+    }
+
+    @Test
+    fun legacyVisibleIdsMigrateToVersionedConfiguration() = runTest {
+        val preferences = context.getSharedPreferences(
+            "favorite_tools",
+            android.content.Context.MODE_PRIVATE,
+        )
+        preferences.edit()
+            .putString("visible_ids_v1", JSONArray(listOf("text")).toString())
+            .commit()
+        val registry = ToolRegistry(
+            listOf(feature("text", defaultVisible = true), feature("qr", defaultVisible = true)),
+        )
+        val repository = SharedPreferencesFavoriteToolsRepository(context, registry)
+
+        assertEquals(listOf("text"), repository.visibleIds.value)
+        assertTrue(repository.setVisible("text", true))
+
+        assertFalse(preferences.contains("visible_ids_v1"))
+        assertTrue(preferences.getString("configuration_v2", null)?.contains("knownIds") == true)
+        assertEquals(
+            listOf("text"),
+            SharedPreferencesFavoriteToolsRepository(context, registry).visibleIds.value,
+        )
     }
 
     @Test
@@ -108,6 +183,15 @@ class SharedPreferencesFavoriteToolsRepositoryTest {
         )
 
         preferences.edit().putString("visible_ids_v1", "not json").commit()
+        assertEquals(
+            listOf("text"),
+            SharedPreferencesFavoriteToolsRepository(context, registry).visibleIds.value,
+        )
+
+        preferences.edit()
+            .remove("visible_ids_v1")
+            .putString("configuration_v2", "not json")
+            .commit()
         assertEquals(
             listOf("text"),
             SharedPreferencesFavoriteToolsRepository(context, registry).visibleIds.value,

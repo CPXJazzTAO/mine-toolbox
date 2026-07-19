@@ -99,6 +99,26 @@ class ToolboxShellTest {
         composeRule.onNodeWithTag("toolbox-navigation-qr").assertDoesNotExist()
     }
 
+    @Test
+    fun favorite_save_failure_displays_non_blocking_message() {
+        composeRule.setContent {
+            val registry = remember { DefaultToolRegistry.create() }
+            ToolboxTheme {
+                ToolboxShell(
+                    registry = registry,
+                    state = ToolboxUiState(
+                        visibleTools = registry.all,
+                        favoriteSaveFailureCount = 1,
+                    ),
+                    onAction = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("无法保存常用工具设置，请重试").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox-navigation-text").assertIsDisplayed()
+    }
+
     @androidx.compose.runtime.Composable
     private fun TestShell(width: Dp) {
         val registry = remember { DefaultToolRegistry.create() }

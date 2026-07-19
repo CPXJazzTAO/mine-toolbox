@@ -16,7 +16,7 @@ class InMemoryFavoriteToolsRepository(initialVisibleIds: List<String>) : Favorit
 
     override val visibleIds: StateFlow<List<String>> = mutableVisibleIds.asStateFlow()
 
-    override suspend fun setVisible(id: String, visible: Boolean) {
+    override suspend fun setVisible(id: String, visible: Boolean): Boolean {
         mutationMutex.withLock {
             val currentIds = mutableVisibleIds.value
             val updatedIds = when {
@@ -26,9 +26,10 @@ class InMemoryFavoriteToolsRepository(initialVisibleIds: List<String>) : Favorit
             }
             mutableVisibleIds.value = updatedIds
         }
+        return true
     }
 
-    override suspend fun move(fromIndex: Int, toIndex: Int) {
+    override suspend fun move(fromIndex: Int, toIndex: Int): Boolean {
         mutationMutex.withLock {
             val currentIds = mutableVisibleIds.value
             if (fromIndex !in currentIds.indices || toIndex !in currentIds.indices) return@withLock
@@ -38,5 +39,6 @@ class InMemoryFavoriteToolsRepository(initialVisibleIds: List<String>) : Favorit
             }
             mutableVisibleIds.value = updatedIds
         }
+        return true
     }
 }

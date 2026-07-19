@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -24,12 +23,27 @@ class MainActivityThemeTest {
     }
 
     @Test
-    fun rendersOneApplicationOwnedToolboxShell() {
+    fun activity_observes_application_owned_registry_and_repository() {
         val application = composeRule.activity.application as ToolboxApplication
 
-        assertSame(application.toolRegistry, application.toolRegistry)
-        assertSame(application.favoriteToolsRepository, application.favoriteToolsRepository)
         composeRule.onAllNodesWithTag("toolbox-rail").assertCountEquals(1)
+        application.toolRegistry.all.forEach { feature ->
+            composeRule.onNodeWithTag("toolbox-navigation-${feature.id}").assertExists()
+        }
+
+        try {
+            kotlinx.coroutines.runBlocking {
+                application.favoriteToolsRepository.setVisible("qr", false)
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithTag("toolbox-navigation-qr")
+                    .fetchSemanticsNodes().isEmpty()
+            }
+        } finally {
+            kotlinx.coroutines.runBlocking {
+                application.favoriteToolsRepository.setVisible("qr", true)
+            }
+        }
     }
 
     @Test

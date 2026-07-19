@@ -27,8 +27,11 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +84,13 @@ fun ToolboxShell(
         (state.destination as? ToolboxDestination.Tool)?.let { registry.find(it.id) }
     }
     var memoText by rememberSaveable { mutableStateOf("") }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val saveFailureMessage = stringResource(R.string.favorite_tools_save_failed)
+    LaunchedEffect(state.favoriteSaveFailureCount) {
+        if (state.favoriteSaveFailureCount > 0) {
+            snackbarHostState.showSnackbar(saveFailureMessage)
+        }
+    }
 
     @Composable
     fun MainContent(modifier: Modifier = Modifier) {
@@ -155,6 +165,12 @@ fun ToolboxShell(
                 )
             }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(16.dp),
+        )
     }
 }
 
