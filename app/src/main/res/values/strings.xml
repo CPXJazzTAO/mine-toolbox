@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Mine Toolbox</string>
+    <string name="app_name">个人工具箱</string>
+    <string name="home_title">个人工具箱</string>
+    <string name="settings_description">设置</string>
+    <string name="local_mode">本地模式</string>
+    <string name="cloud_mode">云端模式</string>
+    <string name="ai_memo_title">AI 备忘录</string>
+    <string name="ai_memo_description">用自然语言快速记录，AI 帮你整理要点。</string>
+    <string name="memo_input_label">备忘录内容</string>
+    <string name="memo_input_placeholder">请输入要记录的内容…</string>
+    <string name="memo_submit_description">提交备忘录</string>
+    <string name="safety_description">操作前将请您确认，确保安全可控。</string>
+    <string name="common_tools_title">常用工具</string>
 </resources>
