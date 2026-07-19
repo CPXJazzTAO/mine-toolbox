@@ -12,4 +12,14 @@
     <string name="memo_submit_description">提交备忘录</string>
     <string name="safety_description">操作前将请您确认，确保安全可控。</string>
     <string name="common_tools_title">常用工具</string>
+    <string name="tool_text">文本处理</string>
+    <string name="tool_transfer">文件快传</string>
+    <string name="tool_http">HTTP 测试</string>
+    <string name="tool_qr">二维码</string>
+    <string name="tool_memo">AI 备忘录</string>
+    <string name="tool_placeholder">%1$s功能即将开放</string>
+    <string name="sidebar_expand">展开侧边栏</string>
+    <string name="sidebar_collapse">收起侧边栏</string>
+    <string name="sidebar_home">首页</string>
+    <string name="sidebar_settings">设置</string>
 </resources>

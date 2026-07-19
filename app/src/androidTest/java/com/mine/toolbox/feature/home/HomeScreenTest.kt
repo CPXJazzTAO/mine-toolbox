@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mine.toolbox.core.model.RunMode
+import com.mine.toolbox.core.tool.DefaultToolRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,13 +31,7 @@ class HomeScreenTest {
 
     private val state = HomeUiState(
         mode = RunMode.LOCAL,
-        tools = listOf(
-            ToolEntry("text", "文本处理"),
-            ToolEntry("transfer", "文件快传"),
-            ToolEntry("http", "HTTP 测试"),
-            ToolEntry("qr", "二维码"),
-            ToolEntry("memo", "AI 备忘录"),
-        ),
+        tools = DefaultToolRegistry.create().all,
     )
 
     @Test

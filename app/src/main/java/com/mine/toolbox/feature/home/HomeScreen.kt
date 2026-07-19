@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mine.toolbox.R
 import com.mine.toolbox.core.model.RunMode
+import com.mine.toolbox.core.tool.ToolFeature
+import com.mine.toolbox.core.tool.ToolIconKey
 import com.mine.toolbox.ui.theme.Background
 import com.mine.toolbox.ui.theme.Primary
 import com.mine.toolbox.ui.theme.PrimarySoft
@@ -255,7 +257,7 @@ private fun MemoInput(
 }
 
 @Composable
-private fun ToolGrid(tools: List<ToolEntry>, onToolClick: (String) -> Unit) {
+private fun ToolGrid(tools: List<ToolFeature>, onToolClick: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         tools.chunked(3).forEach { rowTools ->
             Row(
@@ -275,7 +277,7 @@ private fun ToolGrid(tools: List<ToolEntry>, onToolClick: (String) -> Unit) {
 
 @Composable
 private fun ToolItem(
-    tool: ToolEntry,
+    tool: ToolFeature,
     onToolClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -295,7 +297,7 @@ private fun ToolItem(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = toolIcon(tool.id),
+                imageVector = toolIcon(tool.iconKey),
                 contentDescription = null,
                 tint = PrimarySoft,
                 modifier = Modifier.size(32.dp),
@@ -303,7 +305,7 @@ private fun ToolItem(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = tool.title,
+            text = stringResource(tool.titleRes),
             color = TextPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
@@ -312,11 +314,10 @@ private fun ToolItem(
     }
 }
 
-private fun toolIcon(id: String): ImageVector = when (id) {
-    "text" -> Icons.Outlined.Description
-    "transfer" -> Icons.AutoMirrored.Outlined.Send
-    "http" -> Icons.Outlined.Code
-    "qr" -> Icons.Outlined.QrCode
-    "memo" -> Icons.AutoMirrored.Outlined.EventNote
-    else -> Icons.Outlined.Description
+private fun toolIcon(iconKey: ToolIconKey): ImageVector = when (iconKey) {
+    ToolIconKey.TEXT -> Icons.Outlined.Description
+    ToolIconKey.TRANSFER -> Icons.AutoMirrored.Outlined.Send
+    ToolIconKey.HTTP -> Icons.Outlined.Code
+    ToolIconKey.QR -> Icons.Outlined.QrCode
+    ToolIconKey.MEMO -> Icons.AutoMirrored.Outlined.EventNote
 }
