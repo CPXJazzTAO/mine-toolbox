@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -214,6 +216,7 @@ private fun MemoInput(
             onValueChange = onMemoTextChange,
             modifier = Modifier
                 .weight(1f)
+                .fillMaxHeight()
                 .semantics { contentDescription = inputDescription },
             singleLine = true,
             textStyle = TextStyle(color = TextPrimary, fontSize = 16.sp),
@@ -278,6 +281,7 @@ private fun ToolItem(
 ) {
     Column(
         modifier = modifier
+            .testTag("tool-${tool.id}")
             .clip(RoundedCornerShape(12.dp))
             .clickable { onToolClick(tool.id) }
             .padding(vertical = 4.dp),

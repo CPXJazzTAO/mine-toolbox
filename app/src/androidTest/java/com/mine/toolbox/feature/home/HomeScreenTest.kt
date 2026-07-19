@@ -1,19 +1,20 @@
 package com.mine.toolbox.feature.home
 
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mine.toolbox.core.model.RunMode
 import org.junit.Assert.assertEquals
@@ -47,7 +48,15 @@ class HomeScreenTest {
         composeRule.onNodeWithText("文件快传").assertIsDisplayed()
         composeRule.onNodeWithText("HTTP 测试").assertIsDisplayed()
         composeRule.onNodeWithText("二维码").assertIsDisplayed()
-        composeRule.onAllNodesWithText("AI 备忘录").assertCountEquals(2)
+        composeRule.onNodeWithTag("tool-memo").assertIsDisplayed()
+    }
+
+    @Test
+    fun memoInputHasAccessibleFocusHeight() {
+        composeRule.setContent { TestHomeScreen() }
+
+        composeRule.onNodeWithContentDescription("备忘录内容")
+            .assertHeightIsAtLeast(48.dp)
     }
 
     @Test
@@ -78,20 +87,22 @@ class HomeScreenTest {
 
     @Test
     fun toolAndSettingsClicksInvokeCallbacks() {
-        var selectedTool: String? = null
+        val selectedTools = mutableListOf<String>()
         var settingsClicked = false
         composeRule.setContent {
             TestHomeScreen(
-                onToolClick = { selectedTool = it },
+                onToolClick = { selectedTools += it },
                 onSettingsClick = { settingsClicked = true },
             )
         }
 
-        composeRule.onNodeWithText("文本处理").performClick()
+        listOf("text", "transfer", "http", "qr", "memo").forEach { toolId ->
+            composeRule.onNodeWithTag("tool-$toolId").performClick()
+        }
         composeRule.onNodeWithContentDescription("设置").performClick()
 
         composeRule.runOnIdle {
-            assertEquals("text", selectedTool)
+            assertEquals(listOf("text", "transfer", "http", "qr", "memo"), selectedTools)
             assertTrue(settingsClicked)
         }
     }
