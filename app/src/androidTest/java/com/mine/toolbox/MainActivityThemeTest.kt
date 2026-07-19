@@ -47,6 +47,29 @@ class MainActivityThemeTest {
     }
 
     @Test
+    fun railControlsStayOutsideReverseLandscapeSafeDrawingEdges() {
+        composeRule.activity.requestedOrientation =
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.activity.window.decorView.width >
+                composeRule.activity.window.decorView.height
+        }
+        val decorView = composeRule.activity.window.decorView
+        val safeDrawing = decorView.rootWindowInsets.getInsets(
+            android.view.WindowInsets.Type.systemBars() or
+                android.view.WindowInsets.Type.displayCutout(),
+        )
+        val toggleBounds = composeRule.onNodeWithTag("toolbox-navigation-toggle")
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue("Expected a left safe-drawing inset", safeDrawing.left > 0)
+        assertTrue(
+            "Expected toggle left ${toggleBounds.left} >= safe inset ${safeDrawing.left}",
+            toggleBounds.left >= safeDrawing.left,
+        )
+    }
+
+    @Test
     fun settingsRowsStayOutsideSystemBars() {
         val statusBarTop = composeRule.activity.window.decorView.rootWindowInsets
             .getInsets(android.view.WindowInsets.Type.systemBars())

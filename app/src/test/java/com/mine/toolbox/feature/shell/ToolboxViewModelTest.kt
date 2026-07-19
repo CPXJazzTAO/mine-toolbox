@@ -48,6 +48,21 @@ class ToolboxViewModelTest {
     }
 
     @Test
+    fun `hiding tool viewed before settings returns home and clears invalid history`() = runTest {
+        val favorites = InMemoryFavoriteToolsRepository(listOf("text", "qr"))
+        val viewModel = toolboxViewModel(favorites)
+
+        viewModel.select(ToolboxDestination.Tool("qr"))
+        viewModel.select(ToolboxDestination.Settings)
+        viewModel.setToolVisible("qr", false)
+        advanceUntilIdle()
+
+        assertEquals(ToolboxDestination.Home, viewModel.uiState.value.destination)
+        assertFalse(viewModel.canHandleBack)
+        assertFalse(viewModel.handleBack())
+    }
+
+    @Test
     fun `back collapses rail before navigating`() = runTest {
         val viewModel = toolboxViewModel()
 

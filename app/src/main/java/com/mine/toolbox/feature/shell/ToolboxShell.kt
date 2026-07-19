@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,10 +73,10 @@ sealed interface ToolboxAction {
 
 @Composable
 fun ToolboxShell(
+    registry: ToolRegistry,
     state: ToolboxUiState,
     onAction: (ToolboxAction) -> Unit,
 ) {
-    val registry = remember(state.visibleTools) { ToolRegistry(state.visibleTools) }
     val selectedFeature = remember(state.destination, registry) {
         (state.destination as? ToolboxDestination.Tool)?.let { registry.find(it.id) }
     }
@@ -106,7 +104,7 @@ fun ToolboxShell(
                 )
 
                 ToolboxDestination.Settings -> FavoriteToolsScreen(
-                    tools = state.allTools,
+                    tools = registry.all,
                     visibleIds = state.visibleTools.map(ToolFeature::id),
                     onVisibilityChange = { id, visible ->
                         onAction(ToolboxAction.SetToolVisible(id, visible))
@@ -169,11 +167,11 @@ private fun ToolboxNavigation(
 ) {
     Column(
         modifier = modifier
-            .width(width)
             .fillMaxHeight()
-            .testTag("toolbox-rail")
             .background(Surface)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .width(width)
+            .testTag("toolbox-rail")
             .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
         val toggleDescription = stringResource(

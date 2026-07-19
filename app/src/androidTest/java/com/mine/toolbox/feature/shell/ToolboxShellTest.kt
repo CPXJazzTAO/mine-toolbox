@@ -79,13 +79,32 @@ class ToolboxShellTest {
         composeRule.onNodeWithContentDescription("备忘录内容").assertIsDisplayed()
     }
 
+    @Test
+    fun full_registry_renders_a_selected_tool_hidden_from_the_rail() {
+        composeRule.setContent {
+            val registry = remember { DefaultToolRegistry.create() }
+            ToolboxTheme {
+                ToolboxShell(
+                    registry = registry,
+                    state = ToolboxUiState(
+                        destination = ToolboxDestination.Tool("qr"),
+                        visibleTools = registry.all.filter { it.id == "text" },
+                    ),
+                    onAction = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("二维码功能即将开放").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox-navigation-qr").assertDoesNotExist()
+    }
+
     @androidx.compose.runtime.Composable
     private fun TestShell(width: Dp) {
         val registry = remember { DefaultToolRegistry.create() }
         var state by remember {
             mutableStateOf(
                 ToolboxUiState(
-                    allTools = registry.all,
                     visibleTools = registry.all,
                 ),
             )
@@ -93,6 +112,7 @@ class ToolboxShellTest {
         Box(Modifier.requiredSize(width, 700.dp)) {
             ToolboxTheme {
                 ToolboxShell(
+                    registry = registry,
                     state = state,
                     onAction = { action ->
                         state = when (action) {

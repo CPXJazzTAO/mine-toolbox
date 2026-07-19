@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
             }
             ToolboxTheme {
                 ToolboxShell(
+                    registry = toolboxApplication.toolRegistry,
                     state = uiState,
                     onAction = { action ->
                         when (action) {

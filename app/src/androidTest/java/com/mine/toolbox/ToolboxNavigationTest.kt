@@ -3,6 +3,7 @@ package com.mine.toolbox
 import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -48,6 +49,11 @@ class ToolboxNavigationTest {
 
         composeRule.onNodeWithContentDescription("展开侧边栏").performClick()
         composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+
+        scenario?.recreate()
+
+        composeRule.onNodeWithContentDescription("收起侧边栏").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox-navigation-qr").assertIsSelected()
         composeRule.onNodeWithContentDescription("收起侧边栏").performClick()
         composeRule.onNodeWithText("二维码功能即将开放").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("展开侧边栏").performClick()
@@ -61,7 +67,6 @@ class ToolboxNavigationTest {
         composeRule.onNodeWithContentDescription("拖动文件快传排序")
             .performCustomAccessibilityActionWithLabel("上移")
         composeRule.onNodeWithContentDescription("在侧边栏显示二维码").performClick()
-        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
 
         composeRule.onNodeWithText("个人工具箱").assertIsDisplayed()
         composeRule.onNodeWithTag("toolbox-navigation-qr").assertDoesNotExist()

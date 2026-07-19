@@ -31,7 +31,7 @@ final result: passed
 
 ## 视觉发现与修复记录
 
-1. 初次侧栏实拍发现 edge-to-edge 下展开按钮进入状态栏、设置入口进入三键导航栏。根因为侧栏满高容器未消费系统 Insets；增加垂直 `safeDrawing`，并用 Activity 边界设备测试锁定顶部和底部。
+1. 初次侧栏实拍发现 edge-to-edge 下展开按钮进入状态栏、设置入口进入三键导航栏。根因为侧栏满高容器未消费系统 Insets；增加完整 `safeDrawing`，并用 Activity 边界设备测试锁定顶部、底部及反向横屏左侧安全区。
 2. 设置页初次实拍发现名称与图标使用默认黑色，且首行进入状态栏。根因为背景 Modifier 不提供 Material content color，列表也未消费安全区；名称显式使用 `TextPrimary`，图标和说明使用 `TextSecondary`，设置页消费 `safeDrawing`。
 3. 横屏设置页复拍发现右侧拖动柄进入横向三键导航栏；将设置页从仅垂直安全区改为完整 `safeDrawing`，横屏右边界设备测试由失败转为通过。
 4. 真实 shell `KEYCODE_BACK` 在“二维码已选中且侧栏展开”时曾直接退出 Activity。日志确认 Compose BackHandler 未随状态重组；将 `StateFlow.value` 的 observable 读取移到 BackHandler 之前后，真实设备按键先收栏，端到端回归通过。
@@ -39,13 +39,13 @@ final result: passed
 
 ## 自动化与设备验证
 
-- `:app:testDebugUnitTest`：20 个单元测试通过，0 failures，0 errors，0 skipped。
-- `:app:connectedDebugAndroidTest`：25 个 API 36 设备测试通过，0 failed，0 skipped。
+- `:app:testDebugUnitTest`：21 个单元测试通过，0 failures，0 errors，0 skipped。
+- `:app:connectedDebugAndroidTest`：27 个 API 36 设备测试通过，0 failed，0 skipped。
 - `lintDebug`：通过，0 errors。
 - `:app:assembleDebug`：通过，生成 `app/build/outputs/apk/debug/app-debug.apk`。
-- 端到端流程：展开侧栏、进入二维码、真实系统返回键收栏、进入设置、无障碍上移文件快传、隐藏二维码、返回首页、Activity 重建后顺序与隐藏配置保持、再次返回键收栏，全部通过。
-- 紧凑竖屏：64px 折叠、240px 覆盖展开、遮罩、当前项高亮、顶部/底部系统安全区通过。
-- 横屏：240px 展开栏与主内容并列、无遮罩、选中态和旋转恢复通过；设置操作避开右侧系统导航栏。
+- 端到端流程：展开侧栏、进入二维码、Activity 重建后保持二维码与展开态、收栏、真实系统返回键收栏、进入设置、无障碍上移文件快传、隐藏二维码后自动返回首页、再次重建后顺序与隐藏配置保持，全部通过。
+- 紧凑竖屏：64px 折叠、240px 覆盖展开、遮罩、当前项高亮、完整系统安全区通过。
+- 横屏：240px 展开栏与主内容并列、无遮罩、选中态和旋转恢复通过；设置操作避开右侧系统导航栏，侧栏在反向横屏避开左侧系统安全区。
 - 大字体：1.5× 顶部和滚动后实拍检查通过，主要操作和五项工具均可访问。
 - 应用错误日志检查：未发现 `FATAL EXCEPTION`。
 

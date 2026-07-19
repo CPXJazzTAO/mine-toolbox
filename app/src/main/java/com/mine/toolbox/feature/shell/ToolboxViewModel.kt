@@ -18,6 +18,7 @@ class ToolboxViewModel(
 ) : ViewModel() {
     private val stateLock = Any()
     private val history = ArrayDeque<ToolboxDestination>()
+    private var lastNonSettingsDestination: ToolboxDestination = ToolboxDestination.Home
     private val mutableUiState: MutableStateFlow<ToolboxUiState>
     val uiState: StateFlow<ToolboxUiState>
 
@@ -34,10 +35,15 @@ class ToolboxViewModel(
     init {
         val initialVisibleTools = visibleToolsFor(favorites.visibleIds.value)
         val initialState = synchronized(stateLock) {
+            val destination = normalizeDestination(restoredDestination(), initialVisibleTools)
+            lastNonSettingsDestination = if (destination == ToolboxDestination.Settings) {
+                normalizeDestination(restoredLastNonSettingsDestination(), initialVisibleTools)
+            } else {
+                destination
+            }
             ToolboxUiState(
-                destination = normalizeDestination(restoredDestination(), initialVisibleTools),
+                destination = destination,
                 railExpanded = savedStateHandle[RAIL_EXPANDED_KEY] ?: false,
-                allTools = registry.all,
                 visibleTools = initialVisibleTools,
             ).also(::persistStateLocked)
         }
@@ -57,6 +63,12 @@ class ToolboxViewModel(
             val current = mutableUiState.value.destination
             if (selected == current) return
 
+            lastNonSettingsDestination = if (selected == ToolboxDestination.Settings) {
+                current.takeUnless { it == ToolboxDestination.Settings }
+                    ?: lastNonSettingsDestination
+            } else {
+                selected
+            }
             history.addLast(current)
             updateStateLocked { it.copy(destination = selected) }
         }
@@ -70,6 +82,23 @@ class ToolboxViewModel(
 
     fun setToolVisible(id: String, visible: Boolean) {
         if (registry.find(id) == null) return
+        if (!visible) {
+            synchronized(stateLock) {
+                val hiddenDestination = ToolboxDestination.Tool(id)
+                removeUnavailableHistory(setOf(id))
+                val hidesManagedContent = mutableUiState.value.destination == hiddenDestination ||
+                    mutableUiState.value.destination == ToolboxDestination.Settings &&
+                    lastNonSettingsDestination == hiddenDestination
+                if (lastNonSettingsDestination == hiddenDestination) {
+                    lastNonSettingsDestination = ToolboxDestination.Home
+                }
+                if (hidesManagedContent) {
+                    updateStateLocked { it.copy(destination = ToolboxDestination.Home) }
+                } else {
+                    persistStateLocked(mutableUiState.value)
+                }
+            }
+        }
         viewModelScope.launch {
             favorites.setVisible(id, visible)
         }
@@ -108,11 +137,32 @@ class ToolboxViewModel(
     private fun updateVisibleTools(ids: List<String>) {
         val visibleTools = visibleToolsFor(ids)
         synchronized(stateLock) {
-            val destination = normalizeDestination(mutableUiState.value.destination, visibleTools)
+            val previousLastNonSettings = lastNonSettingsDestination
+            lastNonSettingsDestination = normalizeDestination(previousLastNonSettings, visibleTools)
+            val unavailableIds = registry.all.map(ToolFeature::id) - visibleTools.map(ToolFeature::id).toSet()
+            removeUnavailableHistory(unavailableIds.toSet())
+            val currentDestination = mutableUiState.value.destination
+            val destination = if (
+                currentDestination == ToolboxDestination.Settings &&
+                previousLastNonSettings is ToolboxDestination.Tool &&
+                lastNonSettingsDestination == ToolboxDestination.Home
+            ) {
+                ToolboxDestination.Home
+            } else {
+                normalizeDestination(currentDestination, visibleTools)
+            }
             updateStateLocked { state ->
                 state.copy(destination = destination, visibleTools = visibleTools)
             }
         }
+    }
+
+    private fun removeUnavailableHistory(unavailableIds: Set<String>) {
+        val validHistory = history.filterNot { destination ->
+            destination is ToolboxDestination.Tool && destination.id in unavailableIds
+        }
+        history.clear()
+        history.addAll(validHistory)
     }
 
     private fun normalizeDestination(
@@ -131,6 +181,16 @@ class ToolboxViewModel(
     private fun restoredDestination(): ToolboxDestination = when (savedStateHandle.get<String>(DESTINATION_KIND_KEY)) {
         DESTINATION_SETTINGS -> ToolboxDestination.Settings
         DESTINATION_TOOL -> savedStateHandle.get<String>(DESTINATION_TOOL_ID_KEY)
+            ?.takeIf { registry.find(it) != null }
+            ?.let(ToolboxDestination::Tool)
+            ?: ToolboxDestination.Home
+        else -> ToolboxDestination.Home
+    }
+
+    private fun restoredLastNonSettingsDestination(): ToolboxDestination = when (
+        savedStateHandle.get<String>(LAST_DESTINATION_KIND_KEY)
+    ) {
+        DESTINATION_TOOL -> savedStateHandle.get<String>(LAST_DESTINATION_TOOL_ID_KEY)
             ?.takeIf { registry.find(it) != null }
             ?.let(ToolboxDestination::Tool)
             ?: ToolboxDestination.Home
@@ -159,12 +219,27 @@ class ToolboxViewModel(
                 savedStateHandle[DESTINATION_TOOL_ID_KEY] = destination.id
             }
         }
+        when (val destination = lastNonSettingsDestination) {
+            is ToolboxDestination.Tool -> {
+                savedStateHandle[LAST_DESTINATION_KIND_KEY] = DESTINATION_TOOL
+                savedStateHandle[LAST_DESTINATION_TOOL_ID_KEY] = destination.id
+            }
+
+            ToolboxDestination.Home,
+            ToolboxDestination.Settings,
+            -> {
+                savedStateHandle[LAST_DESTINATION_KIND_KEY] = DESTINATION_HOME
+                savedStateHandle.remove<String>(LAST_DESTINATION_TOOL_ID_KEY)
+            }
+        }
     }
 
     private companion object {
         const val DESTINATION_KIND_KEY = "toolbox.destination.kind"
         const val DESTINATION_TOOL_ID_KEY = "toolbox.destination.tool_id"
         const val RAIL_EXPANDED_KEY = "toolbox.rail.expanded"
+        const val LAST_DESTINATION_KIND_KEY = "toolbox.last_non_settings.kind"
+        const val LAST_DESTINATION_TOOL_ID_KEY = "toolbox.last_non_settings.tool_id"
 
         const val DESTINATION_HOME = "home"
         const val DESTINATION_SETTINGS = "settings"
