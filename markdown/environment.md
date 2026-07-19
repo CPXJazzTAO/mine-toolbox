@@ -31,6 +31,7 @@
 - 根项目名使用 `MineToolbox`。
 - 首阶段只创建 `app` 应用模块；功能稳定后再按边界拆分模块。
 - 所有依赖版本集中在 `gradle/libs.versions.toml`。
+- 使用 AGP 9.2 内置 Kotlin，不应用已废弃的 `org.jetbrains.kotlin.android` 插件。
 - 不在仓库中提交 `local.properties`、签名文件、API Key、服务器令牌或真实服务地址。
 - 本地密钥使用安卓系统安全存储；调试日志同样禁止输出敏感值。
 - 源码与测试使用 UTF-8；用户界面默认中文，文案集中管理。
@@ -80,3 +81,4 @@ java -version
 - Android 16 使用 `compileSdk`/`targetSdk` 36：[Android 16 SDK 设置](https://developer.android.com/about/versions/16/setup-sdk)
 - AGP 9.2 最低需要 Gradle 9.4.1，API 37 最低需要 Android Studio Panda 3 与 AGP 9.1.1：[AGP 兼容表](https://developer.android.com/build/releases/about-agp)
 - Compose Compiler 插件与 Kotlin 版本一致，Compose BOM 当前示例为 2026.06.00：[Compose 编译器与依赖设置](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler)
+- AGP 9 默认启用内置 Kotlin，不再应用 `org.jetbrains.kotlin.android`：[迁移到内置 Kotlin](https://developer.android.com/build/migrate-to-built-in-kotlin)

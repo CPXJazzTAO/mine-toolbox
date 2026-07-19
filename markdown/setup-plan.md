@@ -15,6 +15,7 @@
 - `minSdk = 26`、`targetSdk = 36`、`compileSdk = 37`。
 - Compose BOM：`2026.06.00`。
 - 所有依赖版本集中在 `gradle/libs.versions.toml`。
+- 使用 AGP 9.2 内置 Kotlin，不应用 `org.jetbrains.kotlin.android` 插件。
 - 首阶段只创建 `app` 模块，不加入数据库、AI、同步和文件传输实现。
 - 不提交密钥、令牌、签名文件、`local.properties` 或真实服务器地址。
 - 每个任务必须通过对应测试与 `lintDebug` 后提交。
@@ -108,11 +109,10 @@ espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref =
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ```
 
-根 `build.gradle.kts` 只声明三个插件并使用 `apply false`；`settings.gradle.kts` 将项目命名为 `MineToolbox`，声明 `google()`、`mavenCentral()` 和 `gradlePluginPortal()`，并包含 `:app`。
+根 `build.gradle.kts` 只声明 Android Application 与 Compose Compiler 两个插件并使用 `apply false`；`settings.gradle.kts` 将项目命名为 `MineToolbox`，声明 `google()`、`mavenCentral()` 和 `gradlePluginPortal()`，并包含 `:app`。
 
 - [ ] **Step 2: 创建应用模块**
 

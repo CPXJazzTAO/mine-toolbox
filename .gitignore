@@ -1,4 +1,5 @@
 .worktrees/
+.superpowers/
 
 # Android local environment and generated outputs
 local.properties
