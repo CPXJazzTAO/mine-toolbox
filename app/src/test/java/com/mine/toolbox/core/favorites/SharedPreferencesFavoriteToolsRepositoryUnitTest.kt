@@ -4,6 +4,7 @@ import com.mine.toolbox.core.tool.ToolCategory
 import com.mine.toolbox.core.tool.ToolFeature
 import com.mine.toolbox.core.tool.ToolIconKey
 import com.mine.toolbox.core.tool.ToolRegistry
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -114,6 +115,39 @@ class SharedPreferencesFavoriteToolsRepositoryUnitTest {
     }
 
     @Test
+    fun `cancellation after durable write resynchronizes flow before propagating`() = runTest {
+        val writeCommitted = CompletableDeferred<Unit>()
+        val keepWriteSuspended = CompletableDeferred<Unit>()
+        val storage = FakeFavoriteToolsStorage(
+            StoredFavoriteTools.Versioned(
+                visibleIds = listOf("text", "qr"),
+                knownIds = setOf("text", "qr"),
+            ),
+        ).apply {
+            afterDurableWrite = {
+                writeCommitted.complete(Unit)
+                keepWriteSuspended.await()
+            }
+        }
+        val repository = repository(storage, registry("text", "qr"))
+
+        val mutation = async { repository.setVisible("qr", false) }
+        writeCommitted.await()
+        mutation.cancel()
+        val cancellation = runCatching { mutation.await() }.exceptionOrNull()
+
+        assertTrue(cancellation is CancellationException)
+        assertEquals(
+            StoredFavoriteTools.Versioned(
+                visibleIds = listOf("text"),
+                knownIds = setOf("text", "qr"),
+            ),
+            storage.state,
+        )
+        assertEquals(listOf("text"), repository.visibleIds.value)
+    }
+
+    @Test
     fun `persistence runs on injected IO dispatcher`() = runTest {
         val storage = FakeFavoriteToolsStorage()
         val ioDispatcher = Executors.newSingleThreadExecutor { runnable ->
@@ -200,6 +234,7 @@ class SharedPreferencesFavoriteToolsRepositoryUnitTest {
         var writeThreadName: String? = null
             private set
         var beforeWrite: (suspend () -> Unit)? = null
+        var afterDurableWrite: (suspend () -> Unit)? = null
 
         override fun read(): StoredFavoriteTools = state
 
@@ -208,7 +243,10 @@ class SharedPreferencesFavoriteToolsRepositoryUnitTest {
             beforeWrite?.invoke()
             writes += 1
             if (throwOnWrite) error("disk unavailable")
-            if (writeSucceeds) state = configuration
+            if (writeSucceeds) {
+                state = configuration
+                afterDurableWrite?.invoke()
+            }
             return writeSucceeds
         }
     }

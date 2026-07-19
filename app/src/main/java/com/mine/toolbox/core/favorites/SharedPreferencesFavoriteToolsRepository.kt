@@ -6,6 +6,7 @@ import com.mine.toolbox.core.tool.ToolRegistry
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,6 +101,9 @@ class SharedPreferencesFavoriteToolsRepository internal constructor(
                     storage.write(updated)
                 }
             } catch (cancellation: CancellationException) {
+                withContext(NonCancellable + ioDispatcher) {
+                    mutableVisibleIds.value = resolve(storage.read()).visibleIds
+                }
                 throw cancellation
             } catch (_: Exception) {
                 false

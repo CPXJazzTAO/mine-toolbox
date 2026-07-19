@@ -169,7 +169,9 @@ fun ToolboxShell(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(16.dp),
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(16.dp)
+                .testTag("toolbox-save-error-snackbar"),
         )
     }
 }

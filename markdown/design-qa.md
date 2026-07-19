@@ -36,11 +36,13 @@ final result: passed
 3. 横屏设置页复拍发现右侧拖动柄进入横向三键导航栏；将设置页从仅垂直安全区改为完整 `safeDrawing`，横屏右边界设备测试由失败转为通过。
 4. 真实 shell `KEYCODE_BACK` 在“二维码已选中且侧栏展开”时曾直接退出 Activity。日志确认 Compose BackHandler 未随状态重组；将 `StateFlow.value` 的 observable 读取移到 BackHandler 之前后，真实设备按键先收栏，端到端回归通过。
 5. 1.5× 字体下工具名称会按空间正常换行；首页可纵向滚动，滚动后五项工具均可达，无横向裁切，因此无需缩小字体或改变首页布局。
+6. 保存失败 Snackbar 原先直接贴近 edge-to-edge 窗口底部；SnackbarHost 现在消费完整 `safeDrawing`。API 36 真实 MainActivity 边界测试验证其整体底边位于系统导航区之上。
 
 ## 自动化与设备验证
 
-- `:app:testDebugUnitTest`：21 个单元测试通过，0 failures，0 errors，0 skipped。
-- `:app:connectedDebugAndroidTest`：27 个 API 36 设备测试通过，0 failed，0 skipped。
+- `4faf460` 持久化修复门禁基准：30 个单元测试、31 个 API 36 设备测试通过，均 0 failures / 0 errors / 0 skipped。
+- 最终复审修复后 `:app:testDebugUnitTest`：31 个单元测试通过，0 failures，0 errors，0 skipped。
+- 最终复审修复后 `:app:connectedDebugAndroidTest`：32 个 API 36 设备测试通过，0 failures，0 errors，0 skipped。
 - `lintDebug`：通过，0 errors。
 - `:app:assembleDebug`：通过，生成 `app/build/outputs/apk/debug/app-debug.apk`。
 - 端到端流程：展开侧栏、进入二维码、Activity 重建后保持二维码与展开态、收栏、真实系统返回键收栏、进入设置、无障碍上移文件快传、隐藏二维码后自动返回首页、再次重建后顺序与隐藏配置保持，全部通过。
