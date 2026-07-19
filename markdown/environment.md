@@ -8,7 +8,8 @@
 | 界面框架 | Jetpack Compose + Material 3 | 单 Activity、声明式界面 |
 | Android Gradle Plugin | 9.1 | 使用稳定版 9.x 工具链 |
 | Gradle Wrapper | 9.3.1 | 与 AGP 9.1 的最低兼容版本一致 |
-| JDK | 17 | 构建与 CI 使用同一主版本 |
+| CI JDK | Temurin 17 | GitHub Actions 的可复现构建基线 |
+| 本机构建 JDK | JetBrains Runtime 21 | 使用 Android Studio 随附运行时完成本机验证 |
 | `compileSdk` | 36 | 使用本机已安装的 Android 16 SDK |
 | `targetSdk` | 36 | 首版采用 Android 16 运行行为 |
 | `minSdk` | 26 | 支持 Android 8.0 及以上设备 |
@@ -19,7 +20,7 @@
 
 ## 开发工具
 
-- Android Studio Panda 3（2025.3.3 Patch 1）或更高版本。
+- Android Studio Panda 3（2025.3.3 Patch 1）或更高版本；本机随附 JetBrains Runtime 21。
 - Android SDK Platform 36。
 - Android SDK Build-Tools 36.x 最新补丁版。
 - Android Emulator，并准备 API 26、API 36 两个测试镜像。
@@ -27,9 +28,9 @@
 
 ## 当前机器实际环境
 
-- Android Studio：`F:\Android\Android Studio`。
+- Android Studio：`F:\Android\Android Studio`（Panda 3 / 2025.3.3 Patch 1）。
 - Android SDK：`F:\Android\Sdk`。
-- Android Studio Runtime：`F:\Android\Android Studio\jbr`。
+- Android Studio Runtime：`F:\Android\Android Studio\jbr`（JetBrains Runtime 21.0.10）。
 - Android Emulator：36.6.11。
 - Platform-Tools：37.0.0。
 - Android SDK Platform：36。
@@ -37,6 +38,7 @@
 - API 36 系统镜像：`system-images;android-36;default;x86_64`。
 - 验证 AVD：`MineToolbox_API36`，数据目录 `F:\Android\avd`。
 - AVD 运行参数：无快照、无音频、无启动动画、SwiftShader、2 GB 内存、端口 5556。
+- 验证结果：2026-07-19 已在该 API 36 AVD 完成启动、首页视觉、旋转/重建及自动化冒烟验证；详情见 `design-qa.md`。
 
 F 盘最初因空间不足无法创建模拟器用户分区；释放空间后完成创建与验证。API 36 模拟器需要额外约 7.4 GB 可用空间，建议长期保留至少 8 GB 空闲。
 
@@ -53,22 +55,31 @@ F 盘最初因空间不足无法创建模拟器用户分区；释放空间后完
 
 ## 本地环境检查
 
-在开始开发前，应确认以下结果：
+GitHub Actions 固定使用 Temurin 17。本机使用 Android Studio 随附的 JBR 21；执行命令前临时设置以下环境变量，不创建或提交 `local.properties`：
+
+```powershell
+$env:JAVA_HOME = 'F:\Android\Android Studio\jbr'
+$env:ANDROID_HOME = 'F:\Android\Sdk'
+$env:ANDROID_SDK_ROOT = 'F:\Android\Sdk'
+$env:Path = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:Path"
+```
+
+然后确认以下结果：
 
 ```powershell
 java -version
 ```
 
-预期：输出 JDK 17。
+预期：本机输出 JetBrains Runtime 21；CI 输出 Temurin 17。
 
 ```powershell
 .\gradlew.bat --version
 ```
 
-预期：输出 Gradle 9.3.1，JVM 为 17。
+预期：输出 Gradle 9.3.1；本机 JVM 为 21。
 
 ```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest lintDebug
+.\gradlew.bat :app:testDebugUnitTest lintDebug :app:assembleDebug
 ```
 
 预期：构建、单元测试和静态检查全部成功。
