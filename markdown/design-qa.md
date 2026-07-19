@@ -1,22 +1,47 @@
 # 首页设计 QA
 
-## 验收基线
+## 验收结果
 
-- 参考图：`markdown/assets/home-screen-dark-ai-first.png`（852 × 1846，对应 390 × 844 基准画布）。
-- 已人工检查参考图与 `markdown/visual-design.md`，实现采用相同的信息顺序、深海军蓝背景、青绿主操作、本地绿色状态、72dp 输入框和三列五工具网格。
-- 实现图标全部来自 AndroidX Material Icons Extended：AutoAwesome、ChatBubble、ArrowUpward、Description、Send、Code、QrCode、EventNote、Settings、Lock。
+final result: passed
 
-## 设备检查
+验收日期：2026-07-19。
 
-- ADB 可执行且 daemon 能启动，但 `adb devices -l` 未发现在线设备。
-- 本机仅有 `Pixel_7` AVD，系统镜像为 API 34；未安装 API 36 系统镜像。
-- API 34 AVD 分别以 fast boot 和 `-no-snapshot` 冷启动；两次均未完成 ADB 注册，无法安装 APK、设置 390 × 844、截图或执行旋转/Activity 重建冒烟。
-- 因没有设备截图，不能对裁切、实际字体度量和系统栏环境作通过声明。
+## 对照材料
 
-## 未完成的阻塞项
+- 视觉参考：`markdown/assets/home-screen-dark-ai-first.png`。
+- 实现截图：`markdown/assets/home-screen-implementation.png`。
+- 截图环境：Android 16 / API 36 x86_64 模拟器。
+- 截图画布：390 × 844。
 
-- 在 API 36 真机或模拟器安装 Debug APK。
-- 以 390 × 844 初始状态截图并和参考图逐项比较。
-- 验证启动、输入、五个入口、旋转或 Activity 重建不崩溃。
+## 验证过程
 
-final result: blocked
+第一次截图发现系统默认 ActionBar 额外显示“个人工具箱”，造成标题重复并压缩内容，判定为 P1。实现随后改用无 ActionBar 的安卓主题，并让系统栏颜色与应用深色背景协调。
+
+第二次截图与参考图在同一轮对照中检查，结果如下：
+
+- 深色近黑海军蓝背景一致。
+- 青绿色主操作、本地模式绿色状态和白色主文字关系一致。
+- 信息顺序一致：标题、模式、AI 入口、安全说明、常用工具。
+- AI 输入保持首要层级，五工具网格保持第二层级。
+- 工具顺序和语义图标正确。
+- 不存在重复标题、卡片套卡片、横向滚动或内容裁切。
+- 实现保留安卓状态栏与导航栏，参考图未画设备系统栏；这是运行平台差异，不属于产品界面偏差。
+- 初始状态下提交按钮为禁用样式，符合“空内容不可提交”的行为规范；参考图中的高亮提交按钮代表可提交状态。
+
+## 自动化与设备验证
+
+- `:app:connectedDebugAndroidTest`：通过，4 个 Compose 仪器测试执行成功。
+- `:app:testDebugUnitTest`：通过，2 个单元测试执行成功。
+- `lintDebug`：通过，0 errors。
+- `:app:assembleDebug`：通过，Debug APK 生成成功。
+- API 36 设备启动：通过。
+- 旋转至横屏并恢复竖屏：通过，无应用崩溃。
+- Activity 强制停止后重新创建：通过，首页重新获得焦点。
+- 应用错误日志检查：未发现 `FATAL EXCEPTION`。
+
+## 剩余非阻塞差异
+
+- 参考图使用更大、更疏朗的视觉比例；实现为了适配 390 × 844 的真实安卓系统栏与触摸要求，整体略紧凑。
+- 图标来自 Material Icons Extended，线条形状与生成式参考图并非像素级一致，但语义、尺寸和配色一致。
+
+以上差异属于 P3 视觉微调，不阻塞当前基础工程交付。

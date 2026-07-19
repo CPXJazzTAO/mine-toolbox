@@ -16,6 +16,8 @@
 | `setup-plan.md` | 安卓项目基础环境与可运行骨架的实施计划 | 搭建任务完成或计划调整时 |
 | `visual-design.md` | 记录已选首页视觉方向、设计令牌、组件结构和交互细节 | 视觉方向或首页布局变化时 |
 | `assets/home-screen-dark-ai-first.png` | 首页实现与视觉验收的基准参考图 | 仅在新视觉稿获批后替换 |
+| `assets/home-screen-implementation.png` | API 36、390×844 的首页真实运行截图 | 首页视觉或布局变化后更新 |
+| `design-qa.md` | 记录参考图与真实实现的对照、设备验证和最终结论 | 每次重要视觉实现后更新 |
 
 ## 目录规划
 

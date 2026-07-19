@@ -25,6 +25,21 @@
 - Android Emulator，并准备 API 26、API 36 两个测试镜像。
 - Git 作为版本管理工具。
 
+## 当前机器实际环境
+
+- Android Studio：`F:\Android\Android Studio`。
+- Android SDK：`F:\Android\Sdk`。
+- Android Studio Runtime：`F:\Android\Android Studio\jbr`。
+- Android Emulator：36.6.11。
+- Platform-Tools：37.0.0。
+- Android SDK Platform：36。
+- Android Build-Tools：36.0.0。
+- API 36 系统镜像：`system-images;android-36;default;x86_64`。
+- 验证 AVD：`MineToolbox_API36`，数据目录 `F:\Android\avd`。
+- AVD 运行参数：无快照、无音频、无启动动画、SwiftShader、2 GB 内存、端口 5556。
+
+F 盘最初因空间不足无法创建模拟器用户分区；释放空间后完成创建与验证。API 36 模拟器需要额外约 7.4 GB 可用空间，建议长期保留至少 8 GB 空闲。
+
 ## 工程约定
 
 - 应用 ID 暂定为 `com.mine.toolbox`。
