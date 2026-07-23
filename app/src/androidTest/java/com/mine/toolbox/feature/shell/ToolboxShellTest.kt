@@ -13,11 +13,14 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -81,12 +84,65 @@ class ToolboxShellTest {
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeBy(110)
 
-        composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
         composeRule.onNodeWithTag("toolbox-navigation-text").assertIsSelected()
+        composeRule.onNodeWithTag("text-tool-screen").assertDoesNotExist()
         assertRailWidthBetween(64.dp, 240.dp)
 
         composeRule.mainClock.advanceTimeBy(110)
         composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(64.dp)
+        composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun collapsing_rail_keeps_entry_geometry_stable_through_label_disposal() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { TestShell(width = 480.dp) }
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(220)
+
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(
+            milliseconds = 219,
+            ignoreFrameDuration = true,
+        )
+        val textBeforeDisposal = nodeBounds("toolbox-navigation-text")
+        val httpBeforeDisposal = nodeBounds("toolbox-navigation-http")
+
+        composeRule.mainClock.advanceTimeBy(
+            milliseconds = 1,
+            ignoreFrameDuration = true,
+        )
+        composeRule.mainClock.advanceTimeByFrame()
+        val textAfterDisposal = nodeBounds("toolbox-navigation-text")
+        val httpAfterDisposal = nodeBounds("toolbox-navigation-http")
+        val expectedHeightPx = with(composeRule.density) { 48.dp.toPx() }
+
+        assertEquals(expectedHeightPx, textBeforeDisposal.height, 0.5f)
+        assertEquals(textBeforeDisposal.height, textAfterDisposal.height, 0.5f)
+        assertEquals(textBeforeDisposal.top, textAfterDisposal.top, 0.5f)
+        assertEquals(httpBeforeDisposal.top, httpAfterDisposal.top, 0.5f)
+    }
+
+    @Test
+    fun collapsing_rail_moves_toggle_from_the_expanded_edge_without_a_first_frame_jump() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { TestShell(width = 480.dp) }
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(220)
+        val expandedCenterX = nodeBounds("toolbox-navigation-toggle").center.x
+
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        val collapseStartCenterX = nodeBounds("toolbox-navigation-toggle").center.x
+        val maximumFirstFrameMovementPx = with(composeRule.density) { 16.dp.toPx() }
+
+        assertTrue(
+            "Toggle jumped ${expandedCenterX - collapseStartCenterX}px on collapse start",
+            expandedCenterX - collapseStartCenterX in 0f..maximumFirstFrameMovementPx,
+        )
     }
 
     @Test
@@ -109,7 +165,7 @@ class ToolboxShellTest {
     }
 
     @Test
-    fun compact_scrim_fades_out_over_180_milliseconds() {
+    fun compact_scrim_exit_keeps_main_semantics_modal_at_the_90_millisecond_midpoint() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent { TestShell(width = 480.dp) }
         composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
@@ -119,10 +175,39 @@ class ToolboxShellTest {
         composeRule.onNodeWithTag("toolbox-scrim").performClick()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeBy(90)
+
+        composeRule.onNodeWithText("个人工具箱").assertDoesNotExist()
         composeRule.onNodeWithTag("toolbox-scrim").assertExists()
+    }
+
+    @Test
+    fun compact_scrim_exit_renders_distinct_0_90_and_180_millisecond_pixels() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { TestShell(width = 480.dp) }
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(220)
+        val fullScrimLuminance = sampleScrimAreaLuminance()
+
+        composeRule.onNodeWithTag("toolbox-scrim").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        val exitStartLuminance = sampleScrimAreaLuminance()
+        composeRule.mainClock.advanceTimeBy(90)
+        val midpointLuminance = sampleScrimAreaLuminance()
 
         composeRule.mainClock.advanceTimeBy(90)
         composeRule.mainClock.advanceTimeByFrame()
+        val clearLuminance = sampleScrimAreaLuminance()
+
+        assertEquals(fullScrimLuminance, exitStartLuminance, 0.02f)
+        assertTrue(
+            "Expected 90ms luminance $midpointLuminance above full scrim $fullScrimLuminance",
+            midpointLuminance > fullScrimLuminance + 0.005f,
+        )
+        assertTrue(
+            "Expected clear luminance $clearLuminance above 90ms scrim $midpointLuminance",
+            clearLuminance > midpointLuminance + 0.005f,
+        )
         composeRule.onNodeWithTag("toolbox-scrim").assertDoesNotExist()
     }
 
@@ -269,6 +354,15 @@ class ToolboxShellTest {
             "Expected rail width in ($min, $max), but was ${railWidth}px",
             railWidth > minPx && railWidth < maxPx,
         )
+    }
+
+    private fun nodeBounds(testTag: String) = composeRule.onNodeWithTag(testTag)
+        .fetchSemanticsNode().boundsInRoot
+
+    private fun sampleScrimAreaLuminance(): Float {
+        val image = composeRule.onRoot().captureToImage()
+        val pixel = image.toPixelMap()[image.width - 8, image.height / 2]
+        return 0.2126f * pixel.red + 0.7152f * pixel.green + 0.0722f * pixel.blue
     }
 
     private fun assertRailAndMainAreAdjacent() {

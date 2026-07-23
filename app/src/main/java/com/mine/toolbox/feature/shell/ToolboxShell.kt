@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mine.toolbox.R
@@ -163,20 +165,26 @@ fun ToolboxShell(
         } else {
             Box(Modifier.fillMaxSize()) {
                 val scrimDescription = stringResource(R.string.sidebar_scrim_collapse)
+                val scrimTransition = updateTransition(
+                    targetState = state.railExpanded,
+                    label = "toolbox scrim visibility",
+                )
+                val scrimVisible =
+                    scrimTransition.currentState || scrimTransition.targetState
                 MainContent(
                     Modifier
                         .fillMaxSize()
                         .padding(start = CollapsedRailWidth)
                         .then(
-                            if (state.railExpanded) {
+                            if (scrimVisible) {
                                 Modifier.clearAndSetSemantics {}
                             } else {
                                 Modifier
                             },
                         ),
                 )
-                AnimatedVisibility(
-                    visible = state.railExpanded,
+                scrimTransition.AnimatedVisibility(
+                    visible = { expanded -> expanded },
                     enter = fadeIn(tween(ScrimAnimationDurationMillis)),
                     exit = fadeOut(tween(ScrimAnimationDurationMillis)),
                 ) {
@@ -233,7 +241,7 @@ private fun ToolboxNavigation(
         IconButton(
             onClick = { onAction(ToolboxAction.ToggleRail) },
             modifier = Modifier
-                .align(if (state.railExpanded) Alignment.End else Alignment.CenterHorizontally)
+                .align(Alignment.End)
                 .testTag("toolbox-navigation-toggle")
                 .size(48.dp),
         ) {
@@ -315,7 +323,7 @@ private fun NavigationEntry(
             }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
+        horizontalArrangement = Arrangement.Start,
     ) {
         Icon(
             imageVector = icon,
@@ -333,6 +341,9 @@ private fun NavigationEntry(
                 color = if (selected) TextPrimary else TextSecondary,
                 fontSize = 16.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
