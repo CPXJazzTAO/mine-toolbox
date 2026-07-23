@@ -8,21 +8,20 @@ import com.mine.toolbox.feature.text.domain.TextOptions
 import com.mine.toolbox.feature.text.domain.TextProcessor
 import com.mine.toolbox.feature.text.domain.TextRequest
 import com.mine.toolbox.feature.text.domain.TextResult
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,7 +32,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TextToolViewModelTest {
-    private val mainDispatcher = UnconfinedTestDispatcher()
+    private val mainDispatcher = StandardTestDispatcher()
 
     @Before
     fun setUp() {
@@ -75,69 +74,73 @@ class TextToolViewModelTest {
     }
 
     @Test
-    fun `latest execution wins when an older blocking processor finishes last`() {
+    fun `latest execution wins when an older blocking processor finishes last`() = runTest {
         val processor = BlockingThenSuccessProcessor()
-        val executor = Executors.newFixedThreadPool(2)
-        val processingDispatcher = executor.asCoroutineDispatcher()
+        val processingDispatcher = ControlledThreadDispatcher()
+        var firstDispatchCompleted = false
         try {
-            Dispatchers.setMain(processingDispatcher)
             val viewModel = textToolViewModel(processor, processingDispatcher)
-            val secondPublished = CountDownLatch(1)
-            val observer = CoroutineScope(Dispatchers.Default).launch {
-                viewModel.uiState.collect { state ->
-                    if (state.output == "second") secondPublished.countDown()
-                }
-            }
 
             viewModel.updateInput("one")
             viewModel.execute()
-            assertTrue(processor.firstStarted.await(2, TimeUnit.SECONDS))
+            runCurrent()
+            processor.firstStarted.await()
 
             viewModel.updateInput("two")
             viewModel.execute()
-            assertTrue(processor.secondFinished.await(2, TimeUnit.SECONDS))
-            assertTrue(secondPublished.await(2, TimeUnit.SECONDS))
+            runCurrent()
+            processingDispatcher.awaitDispatchCompletion()
+            advanceUntilIdle()
 
             assertEquals("second", viewModel.uiState.value.output)
             assertEquals(ProcessingState.SUCCESS, viewModel.uiState.value.processingState)
 
-            processor.releaseFirst.countDown()
-            assertTrue(processor.firstFinished.await(2, TimeUnit.SECONDS))
-            executor.shutdown()
-            assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS))
+            processor.releaseFirst()
+            processor.firstReturned.await()
+            processingDispatcher.awaitDispatchCompletion()
+            firstDispatchCompleted = true
+            advanceUntilIdle()
 
             assertEquals("second", viewModel.uiState.value.output)
-            observer.cancel()
         } finally {
-            Dispatchers.setMain(mainDispatcher)
+            processor.releaseFirst()
+            if (processor.firstStarted.isCompleted && !firstDispatchCompleted) {
+                processor.firstReturned.await()
+                processingDispatcher.awaitDispatchCompletion()
+                advanceUntilIdle()
+            }
             processingDispatcher.close()
-            executor.shutdownNow()
         }
     }
 
     @Test
-    fun `changing operation prevents active blocking request from publishing`() {
+    fun `changing operation prevents active blocking request from publishing`() = runTest {
         val processor = BlockingThenSuccessProcessor()
-        val executor = Executors.newFixedThreadPool(2)
-        val processingDispatcher = executor.asCoroutineDispatcher()
+        val processingDispatcher = ControlledThreadDispatcher()
+        var firstDispatchCompleted = false
         try {
-            Dispatchers.setMain(processingDispatcher)
             val viewModel = textToolViewModel(processor, processingDispatcher)
 
             viewModel.execute()
-            assertTrue(processor.firstStarted.await(2, TimeUnit.SECONDS))
+            runCurrent()
+            processor.firstStarted.await()
             viewModel.selectOperation(TextOperation.UPPERCASE)
-            processor.releaseFirst.countDown()
-            assertTrue(processor.firstFinished.await(2, TimeUnit.SECONDS))
-            executor.shutdown()
-            assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS))
+            processor.releaseFirst()
+            processor.firstReturned.await()
+            processingDispatcher.awaitDispatchCompletion()
+            firstDispatchCompleted = true
+            advanceUntilIdle()
 
             assertEquals("", viewModel.uiState.value.output)
             assertEquals(ProcessingState.IDLE, viewModel.uiState.value.processingState)
         } finally {
-            Dispatchers.setMain(mainDispatcher)
+            processor.releaseFirst()
+            if (processor.firstStarted.isCompleted && !firstDispatchCompleted) {
+                processor.firstReturned.await()
+                processingDispatcher.awaitDispatchCompletion()
+                advanceUntilIdle()
+            }
             processingDispatcher.close()
-            executor.shutdownNow()
         }
     }
 
@@ -154,6 +157,20 @@ class TextToolViewModelTest {
         assertEquals(TextError.INVALID_JSON, viewModel.uiState.value.error)
         assertEquals("bad JSON", viewModel.uiState.value.errorDetail)
         assertEquals("", viewModel.uiState.value.output)
+    }
+
+    @Test
+    fun `processor exception becomes unknown error state`() = runTest {
+        val viewModel = textToolViewModel(
+            TextProcessor { throw IllegalStateException("processor exploded") },
+        )
+
+        viewModel.execute()
+        advanceUntilIdle()
+
+        assertEquals(ProcessingState.ERROR, viewModel.uiState.value.processingState)
+        assertEquals(TextError.UNKNOWN, viewModel.uiState.value.error)
+        assertEquals("processor exploded", viewModel.uiState.value.errorDetail)
     }
 
     @Test
@@ -239,10 +256,9 @@ class TextToolViewModelTest {
     }
 
     private class BlockingThenSuccessProcessor : TextProcessor {
-        val firstStarted = CountDownLatch(1)
-        val releaseFirst = CountDownLatch(1)
-        val firstFinished = CountDownLatch(1)
-        val secondFinished = CountDownLatch(1)
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstReturned = CompletableDeferred<Unit>()
+        private val releaseFirst = CountDownLatch(1)
         private var callCount = 0
 
         override fun process(request: TextRequest): TextResult {
@@ -251,14 +267,41 @@ class TextToolViewModelTest {
                 callCount
             }
             return if (callNumber == 1) {
-                firstStarted.countDown()
+                firstStarted.complete(Unit)
                 releaseFirst.await()
-                firstFinished.countDown()
+                firstReturned.complete(Unit)
                 TextResult.Success("first")
             } else {
-                secondFinished.countDown()
                 TextResult.Success("second")
             }
+        }
+
+        fun releaseFirst() {
+            releaseFirst.countDown()
+        }
+    }
+
+    private class ControlledThreadDispatcher : CoroutineDispatcher(), AutoCloseable {
+        private val executor = Executors.newFixedThreadPool(2)
+        private val completedDispatches = Channel<Unit>(Channel.UNLIMITED)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            executor.execute {
+                try {
+                    block.run()
+                } finally {
+                    completedDispatches.trySend(Unit)
+                }
+            }
+        }
+
+        suspend fun awaitDispatchCompletion() {
+            completedDispatches.receive()
+        }
+
+        override fun close() {
+            executor.shutdownNow()
+            completedDispatches.close()
         }
     }
 }
