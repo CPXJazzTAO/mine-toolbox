@@ -11,8 +11,8 @@ class DefaultTextProcessor : TextProcessor {
         when (request.operation) {
             TextOperation.BASE64_ENCODE -> success(Base64.getEncoder().encodeToString(request.input.utf8Bytes()))
             TextOperation.BASE64_DECODE -> success(Base64.getDecoder().decode(request.input).utf8String())
-            TextOperation.URL_ENCODE -> success(URLEncoder.encode(request.input, StandardCharsets.UTF_8))
-            TextOperation.URL_DECODE -> success(URLDecoder.decode(request.input, StandardCharsets.UTF_8))
+            TextOperation.URL_ENCODE -> success(URLEncoder.encode(request.input, Charsets.UTF_8.name()))
+            TextOperation.URL_DECODE -> success(URLDecoder.decode(request.input, Charsets.UTF_8.name()))
             TextOperation.HEX_ENCODE -> success(request.input.utf8Bytes().toLowercaseHex())
             TextOperation.HEX_DECODE -> success(request.input.decodeHex().utf8String())
             TextOperation.HTML_ESCAPE -> success(request.input.escapeHtml())
