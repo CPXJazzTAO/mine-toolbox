@@ -34,6 +34,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.coroutines.core)
+    implementation(libs.serialization.json)
 
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)

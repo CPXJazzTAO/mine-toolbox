@@ -23,7 +23,19 @@ class DefaultTextProcessor : TextProcessor {
             TextOperation.SHA1 -> success(request.input.hash("SHA-1"))
             TextOperation.SHA256 -> success(request.input.hash("SHA-256"))
             TextOperation.SHA512 -> success(request.input.hash("SHA-512"))
-            else -> TextResult.Failure(TextError.UNKNOWN)
+            TextOperation.JSON_PRETTY,
+            TextOperation.JSON_MINIFY,
+            TextOperation.JWT_DECODE,
+            TextOperation.TIMESTAMP_TO_DATE,
+            TextOperation.DATE_TO_TIMESTAMP,
+            -> processStructured(request)
+            TextOperation.UPPERCASE,
+            TextOperation.LOWERCASE,
+            TextOperation.CAPITALIZE,
+            TextOperation.UNIQUE_LINES,
+            TextOperation.SORT_LINES,
+            TextOperation.REGEX_MATCH,
+            -> processText(request)
         }
     } catch (_: IllegalArgumentException) {
         TextResult.Failure(errorFor(request.operation))
