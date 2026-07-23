@@ -2,11 +2,19 @@ package com.mine.toolbox.core.tool
 
 import com.mine.toolbox.R
 import com.mine.toolbox.feature.placeholder.PlaceholderToolScreen
+import com.mine.toolbox.feature.text.TextToolRoute
 
 object DefaultToolRegistry {
     fun create(): ToolRegistry = ToolRegistry(
         listOf(
-            feature("text", R.string.tool_text, ToolIconKey.TEXT, ToolCategory.GENERAL),
+            ToolFeature(
+                id = "text",
+                titleRes = R.string.tool_text,
+                iconKey = ToolIconKey.TEXT,
+                category = ToolCategory.GENERAL,
+                defaultVisible = true,
+                content = { TextToolRoute() },
+            ),
             feature("transfer", R.string.tool_transfer, ToolIconKey.TRANSFER, ToolCategory.GENERAL),
             feature("http", R.string.tool_http, ToolIconKey.HTTP, ToolCategory.NETWORK),
             feature("qr", R.string.tool_qr, ToolIconKey.QR, ToolCategory.GENERAL),

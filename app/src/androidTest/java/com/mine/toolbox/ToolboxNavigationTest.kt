@@ -82,6 +82,19 @@ class ToolboxNavigationTest {
         composeRule.onNodeWithTag("toolbox-navigation-qr").assertDoesNotExist()
     }
 
+    @Test
+    fun text_route_uses_the_real_screen_while_other_tools_remain_placeholders() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+
+        composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
+        composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
+
+        assertPlaceholderRoute("transfer", R.string.tool_transfer)
+        assertPlaceholderRoute("http", R.string.tool_http)
+        assertPlaceholderRoute("qr", R.string.tool_qr)
+        assertPlaceholderRoute("memo", R.string.tool_memo)
+    }
+
     private fun assertTransferPrecedesText() {
         val transferTop = composeRule.onNodeWithTag("toolbox-navigation-transfer")
             .fetchSemanticsNode().boundsInRoot.top
@@ -90,6 +103,16 @@ class ToolboxNavigationTest {
         check(transferTop < textTop) {
             "Expected file transfer before text processing, but $transferTop >= $textTop"
         }
+    }
+
+    private fun assertPlaceholderRoute(id: String, titleRes: Int) {
+        composeRule.onNodeWithTag("toolbox-navigation-$id").performClick()
+        composeRule.onNodeWithText(
+            targetContext.getString(
+                R.string.tool_placeholder,
+                targetContext.getString(titleRes),
+            ),
+        ).assertIsDisplayed()
     }
 
     private fun pressSystemBack() {
