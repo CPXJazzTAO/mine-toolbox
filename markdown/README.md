@@ -18,6 +18,7 @@
 | `sidebar-feature-framework.md` | 定义常驻侧边栏、常用功能管理和统一功能注册框架 | 侧边栏、导航或功能注册契约变化时 |
 | `sidebar-implementation-plan.md` | 将侧边栏与统一功能框架拆分为可测试、可提交的实施任务 | 实施范围、任务边界或验证方式变化时 |
 | `text-processing-design.md` | 定义扩展版文本处理能力、页面状态、错误规则与侧边栏动效 | 文本处理范围或侧边栏点击动效变化时 |
+| `text-processing-implementation-plan.md` | 将扩展版文本处理与侧边栏动效拆分为可测试、可提交的实施任务 | 实施范围、任务顺序或验证方式变化时 |
 | `assets/home-screen-dark-ai-first.png` | 首页实现与视觉验收的基准参考图 | 仅在新视觉稿获批后替换 |
 | `assets/home-screen-implementation.png` | API 36、390×844 的首页真实运行截图 | 首页视觉或布局变化后更新 |
 | `assets/sidebar-implementation.png` | API 36、390×844 的可配置侧边栏展开态真实截图 | 侧边栏、设置页或导航视觉变化后更新 |
