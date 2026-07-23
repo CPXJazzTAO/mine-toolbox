@@ -37,6 +37,43 @@ class StructuredProcessorsTest {
     }
 
     @Test
+    fun `json processors preserve unicode content`() {
+        assertEquals(
+            TextResult.Success("{\n  \"message\": \"你好😀\"\n}"),
+            processor.process(TextRequest(TextOperation.JSON_PRETTY, "{\"message\":\"你好😀\"}")),
+        )
+        assertEquals(
+            TextResult.Success("{\"message\":\"你好😀\"}"),
+            processor.process(TextRequest(TextOperation.JSON_MINIFY, "{ \"message\" : \"你好😀\" }")),
+        )
+    }
+
+    @Test
+    fun `unicode jwt payload is decoded without signature verification`() {
+        val token = "eyJhbGciOiJub25lIn0.eyJzdWIiOiLkvaDlpb0ifQ.signature"
+        val result = processor.process(TextRequest(TextOperation.JWT_DECODE, token)) as TextResult.Success
+
+        assertTrue(result.output.contains("\"sub\": \"你好\""))
+        assertEquals("false", result.metadata["signatureVerified"])
+    }
+
+    @Test
+    fun `empty structured input returns typed failures`() {
+        assertEquals(
+            TextResult.Failure(TextError.INVALID_JSON),
+            processor.process(TextRequest(TextOperation.JSON_PRETTY, "")),
+        )
+        assertEquals(
+            TextResult.Failure(TextError.INVALID_JSON),
+            processor.process(TextRequest(TextOperation.JSON_MINIFY, "")),
+        )
+        assertEquals(
+            TextResult.Failure(TextError.INVALID_JWT),
+            processor.process(TextRequest(TextOperation.JWT_DECODE, "")),
+        )
+    }
+
+    @Test
     fun `invalid jwt is a typed failure`() {
         assertEquals(
             TextResult.Failure(TextError.INVALID_JWT),
