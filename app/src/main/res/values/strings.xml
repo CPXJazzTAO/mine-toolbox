@@ -92,4 +92,12 @@
     <string name="text_error_invalid_regex">正则表达式无效</string>
     <string name="text_error_input_too_large">输入内容过大</string>
     <string name="text_error_unknown">处理失败，请重试</string>
+    <string name="text_error_with_detail">%1$s：%2$s</string>
+    <string name="text_metadata_label_value">%1$s：%2$s</string>
+    <string name="text_metadata_match_count">匹配数量</string>
+    <string name="text_metadata_signature_verified">签名已验证</string>
+    <string name="text_metadata_expiration">过期时间</string>
+    <string name="text_metadata_issued_at">签发时间</string>
+    <string name="text_metadata_not_before">生效时间</string>
+    <string name="text_metadata_other">其他信息</string>
 </resources>

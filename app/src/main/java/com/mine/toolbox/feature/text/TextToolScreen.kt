@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -100,6 +101,7 @@ fun TextToolScreen(
     val copiedMessage = stringResource(R.string.text_result_copied)
 
     Scaffold(
+        modifier = Modifier.testTag("text-tool-screen"),
         containerColor = Background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = {
@@ -128,6 +130,7 @@ fun TextToolScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
+                        .imePadding()
                         .testTag("text-compact-layout"),
                     state = listState,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
@@ -338,23 +341,24 @@ private fun InputPane(
             onValueChange = { input -> onAction(TextToolAction.UpdateInput(input)) },
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 144.dp)
+                .height(168.dp)
                 .testTag("text-input"),
             placeholder = { Text(stringResource(R.string.text_input_placeholder)) },
             minLines = 5,
+            maxLines = 8,
             textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary),
         )
         OperationSpecificControls(state, onAction)
         SafetyCopy(state.operation)
         state.error?.let { error ->
             Spacer(Modifier.height(12.dp))
+            val errorMessage = stringResource(error.messageRes())
+            val detail = state.errorDetail?.takeIf(String::isNotBlank)
             Text(
-                text = buildString {
-                    append(stringResource(error.messageRes()))
-                    state.errorDetail?.takeIf(String::isNotBlank)?.let { detail ->
-                        append("：")
-                        append(detail)
-                    }
+                text = if (detail == null) {
+                    errorMessage
+                } else {
+                    stringResource(R.string.text_error_with_detail, errorMessage, detail)
                 },
                 color = Color(0xFFFF8A80),
                 fontWeight = FontWeight.Medium,
@@ -362,7 +366,11 @@ private fun InputPane(
             )
         }
         Spacer(Modifier.height(16.dp))
-        val executionEnabled = state.input.isNotBlank() &&
+        val acceptsEmptyInput = state.operation == TextOperation.MD5 ||
+            state.operation == TextOperation.SHA1 ||
+            state.operation == TextOperation.SHA256 ||
+            state.operation == TextOperation.SHA512
+        val executionEnabled = (state.input.isNotBlank() || acceptsEmptyInput) &&
             state.processingState != ProcessingState.PROCESSING &&
             (state.operation != TextOperation.REGEX_MATCH ||
                 state.options.regexPattern.isNotBlank())
@@ -580,18 +588,20 @@ private fun ResultPane(
             onValueChange = {},
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 144.dp)
+                .height(168.dp)
                 .testTag("text-output"),
             readOnly = true,
             minLines = 5,
+            maxLines = 8,
             placeholder = { Text(stringResource(R.string.text_result_placeholder)) },
             textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary),
         )
         if (state.metadata.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             state.metadata.forEach { (key, value) ->
+                val label = stringResource(key.metadataLabelRes())
                 Text(
-                    text = "$key: $value",
+                    text = stringResource(R.string.text_metadata_label_value, label, value),
                     color = TextSecondary,
                     fontSize = 13.sp,
                 )
@@ -610,6 +620,7 @@ private fun ResultPane(
                 enabled = state.output.isNotEmpty(),
                 modifier = Modifier
                     .size(48.dp)
+                    .testTag("text-copy-result")
                     .semantics { contentDescription = copyDescription },
             ) {
                 Icon(
@@ -621,14 +632,18 @@ private fun ResultPane(
             TextButton(
                 onClick = onUseResultAsInput,
                 enabled = state.output.isNotEmpty(),
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("text-use-result"),
             ) {
                 Text(stringResource(R.string.text_use_result_as_input))
             }
             TextButton(
                 onClick = { onAction(TextToolAction.ClearResult) },
                 enabled = state.output.isNotEmpty() || state.error != null,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("text-clear-result"),
             ) {
                 Text(stringResource(R.string.text_clear_result))
             }
@@ -696,4 +711,14 @@ private fun TextError.messageRes(): Int = when (this) {
     TextError.INVALID_REGEX -> R.string.text_error_invalid_regex
     TextError.INPUT_TOO_LARGE -> R.string.text_error_input_too_large
     TextError.UNKNOWN -> R.string.text_error_unknown
+}
+
+@StringRes
+private fun String.metadataLabelRes(): Int = when (this) {
+    "matchCount" -> R.string.text_metadata_match_count
+    "signatureVerified" -> R.string.text_metadata_signature_verified
+    "exp" -> R.string.text_metadata_expiration
+    "iat" -> R.string.text_metadata_issued_at
+    "nbf" -> R.string.text_metadata_not_before
+    else -> R.string.text_metadata_other
 }
