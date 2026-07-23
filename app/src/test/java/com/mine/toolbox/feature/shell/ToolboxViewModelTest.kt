@@ -44,6 +44,28 @@ class ToolboxViewModelTest {
     }
 
     @Test
+    fun `selecting current destination toggles rail`() = runTest {
+        val viewModel = toolboxViewModel()
+
+        viewModel.select(ToolboxDestination.Home)
+        assertTrue(viewModel.uiState.value.railExpanded)
+
+        viewModel.select(ToolboxDestination.Home)
+        assertFalse(viewModel.uiState.value.railExpanded)
+    }
+
+    @Test
+    fun `selecting another destination while expanded collapses rail`() = runTest {
+        val viewModel = toolboxViewModel()
+
+        viewModel.toggleRail()
+        viewModel.select(ToolboxDestination.Tool("text"))
+
+        assertEquals(ToolboxDestination.Tool("text"), viewModel.uiState.value.destination)
+        assertFalse(viewModel.uiState.value.railExpanded)
+    }
+
+    @Test
     fun `hiding selected tool returns home`() = runTest {
         val favorites = InMemoryFavoriteToolsRepository(listOf("text", "qr"))
         val viewModel = toolboxViewModel(favorites)

@@ -52,16 +52,16 @@ class ToolboxNavigationTest {
 
         scenario?.recreate()
 
-        composeRule.onNodeWithContentDescription("收起侧边栏").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("展开侧边栏").assertIsDisplayed()
         composeRule.onNodeWithTag("toolbox-navigation-qr").assertIsSelected()
-        composeRule.onNodeWithContentDescription("收起侧边栏").performClick()
-        composeRule.onNodeWithText("二维码功能即将开放").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("展开侧边栏").performClick()
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithContentDescription("收起侧边栏").assertIsDisplayed()
         pressSystemBack()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithContentDescription("展开侧边栏")
                 .fetchSemanticsNodes().size == 1
         }
+        composeRule.onNodeWithText("二维码功能即将开放").assertIsDisplayed()
 
         composeRule.onNodeWithTag("toolbox-navigation-settings").performClick()
         composeRule.onNodeWithContentDescription("拖动文件快传排序")

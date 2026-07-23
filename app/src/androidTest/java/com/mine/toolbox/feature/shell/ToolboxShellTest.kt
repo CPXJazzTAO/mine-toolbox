@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -23,14 +24,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mine.toolbox.core.tool.DefaultToolRegistry
 import com.mine.toolbox.ui.theme.ToolboxTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ToolboxShellTest {
+    private val motionDurationScale = TestMotionDurationScale()
+
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createComposeRule(effectContext = motionDurationScale)
 
     @Test
     fun rail_selects_tool_and_keeps_navigation_visible() {
@@ -41,10 +45,102 @@ class ToolboxShellTest {
 
         composeRule.onNodeWithTag("toolbox-navigation-text").assertIsSelected()
         composeRule.onNodeWithText("文本处理功能即将开放").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("收起侧边栏").performClick()
-
-        composeRule.onNodeWithText("文本处理功能即将开放").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("展开侧边栏").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
+        composeRule.onNodeWithContentDescription("收起侧边栏").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
+        composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("展开侧边栏").assertIsDisplayed()
+    }
+
+    @Test
+    fun clicking_current_entry_animates_compact_rail_over_220_milliseconds() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { TestShell(width = 480.dp) }
+
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(110)
+
+        assertRailWidthBetween(64.dp, 240.dp)
+
+        composeRule.mainClock.advanceTimeBy(110)
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(240.dp)
+    }
+
+    @Test
+    fun switching_destination_changes_content_immediately_while_rail_collapses() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { TestShell(width = 480.dp) }
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(220)
+
+        composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(110)
+
+        composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox-navigation-text").assertIsSelected()
+        assertRailWidthBetween(64.dp, 240.dp)
+
+        composeRule.mainClock.advanceTimeBy(110)
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(64.dp)
+    }
+
+    @Test
+    fun rapid_current_entry_clicks_finish_at_the_latest_target() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { TestShell(width = 480.dp) }
+
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(55)
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(55)
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(220)
+
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(240.dp)
+        composeRule.onNodeWithContentDescription("收起侧边栏").assertIsDisplayed()
+    }
+
+    @Test
+    fun compact_scrim_fades_out_over_180_milliseconds() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { TestShell(width = 480.dp) }
+        composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(220)
+
+        composeRule.onNodeWithTag("toolbox-scrim").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(90)
+        composeRule.onNodeWithTag("toolbox-scrim").assertExists()
+
+        composeRule.mainClock.advanceTimeBy(90)
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("toolbox-scrim").assertDoesNotExist()
+    }
+
+    @Test
+    fun zero_motion_duration_scale_applies_the_final_width_on_the_next_frame() {
+        motionDurationScale.scaleFactor = 0f
+        try {
+            composeRule.mainClock.autoAdvance = false
+            composeRule.setContent { TestShell(width = 480.dp) }
+
+            composeRule.onNodeWithTag("toolbox-navigation-home").performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeByFrame()
+
+            composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(240.dp)
+        } finally {
+            motionDurationScale.scaleFactor = 1f
+        }
     }
 
     @Test
@@ -137,7 +233,16 @@ class ToolboxShellTest {
                     onAction = { action ->
                         state = when (action) {
                             ToolboxAction.ToggleRail -> state.copy(railExpanded = !state.railExpanded)
-                            is ToolboxAction.SelectDestination -> state.copy(destination = action.destination)
+                            is ToolboxAction.SelectDestination -> {
+                                if (state.destination == action.destination) {
+                                    state.copy(railExpanded = !state.railExpanded)
+                                } else {
+                                    state.copy(
+                                        destination = action.destination,
+                                        railExpanded = false,
+                                    )
+                                }
+                            }
                             is ToolboxAction.SetToolVisible -> state.copy(
                                 visibleTools = state.visibleTools.filterNot { tool ->
                                     !action.visible && tool.id == action.id
@@ -155,6 +260,17 @@ class ToolboxShellTest {
         }
     }
 
+    private fun assertRailWidthBetween(min: Dp, max: Dp) {
+        val railWidth = composeRule.onNodeWithTag("toolbox-rail")
+            .fetchSemanticsNode().boundsInRoot.width
+        val minPx = with(composeRule.density) { min.toPx() }
+        val maxPx = with(composeRule.density) { max.toPx() }
+        assertTrue(
+            "Expected rail width in ($min, $max), but was ${railWidth}px",
+            railWidth > minPx && railWidth < maxPx,
+        )
+    }
+
     private fun assertRailAndMainAreAdjacent() {
         val railRight = composeRule.onNodeWithTag("toolbox-rail")
             .fetchSemanticsNode().boundsInRoot.right
@@ -162,4 +278,8 @@ class ToolboxShellTest {
             .fetchSemanticsNode().boundsInRoot.left
         assertEquals(railRight, mainLeft, 0.5f)
     }
+
+    private class TestMotionDurationScale(
+        override var scaleFactor: Float = 1f,
+    ) : MotionDurationScale
 }

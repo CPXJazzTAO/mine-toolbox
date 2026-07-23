@@ -1,5 +1,11 @@
 package com.mine.toolbox.feature.shell
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +73,11 @@ import com.mine.toolbox.ui.theme.TextPrimary
 import com.mine.toolbox.ui.theme.TextSecondary
 import com.mine.toolbox.ui.tool.imageVector
 
+private val CollapsedRailWidth = 64.dp
+private val ExpandedRailWidth = 240.dp
+private const val RailAnimationDurationMillis = 220
+private const val ScrimAnimationDurationMillis = 180
+
 sealed interface ToolboxAction {
     data object ToggleRail : ToolboxAction
     data class SelectDestination(val destination: ToolboxDestination) : ToolboxAction
@@ -131,9 +142,16 @@ fun ToolboxShell(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 600.dp
-        val railWidth = if (state.railExpanded) 240.dp else 64.dp
+        val railWidth by animateDpAsState(
+            targetValue = if (state.railExpanded) ExpandedRailWidth else CollapsedRailWidth,
+            animationSpec = tween(
+                durationMillis = RailAnimationDurationMillis,
+                easing = FastOutSlowInEasing,
+            ),
+            label = "toolbox rail width",
+        )
 
-        if (!compact || !state.railExpanded) {
+        if (!compact) {
             Row(Modifier.fillMaxSize()) {
                 ToolboxNavigation(
                     state = state,
@@ -145,18 +163,35 @@ fun ToolboxShell(
         } else {
             Box(Modifier.fillMaxSize()) {
                 val scrimDescription = stringResource(R.string.sidebar_scrim_collapse)
-                MainContent(Modifier.fillMaxSize().clearAndSetSemantics {})
-                Box(
+                MainContent(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .clickable { onAction(ToolboxAction.ToggleRail) }
-                        .testTag("toolbox-scrim")
-                        .semantics {
-                            contentDescription = scrimDescription
-                            role = Role.Button
-                        },
+                        .padding(start = CollapsedRailWidth)
+                        .then(
+                            if (state.railExpanded) {
+                                Modifier.clearAndSetSemantics {}
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
+                AnimatedVisibility(
+                    visible = state.railExpanded,
+                    enter = fadeIn(tween(ScrimAnimationDurationMillis)),
+                    exit = fadeOut(tween(ScrimAnimationDurationMillis)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .clickable { onAction(ToolboxAction.ToggleRail) }
+                            .testTag("toolbox-scrim")
+                            .semantics {
+                                contentDescription = scrimDescription
+                                role = Role.Button
+                            },
+                    )
+                }
                 ToolboxNavigation(
                     state = state,
                     width = railWidth,
@@ -288,7 +323,11 @@ private fun NavigationEntry(
             tint = if (selected) Primary else TextSecondary,
             modifier = Modifier.size(24.dp),
         )
-        if (expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(RailAnimationDurationMillis)),
+            exit = fadeOut(tween(RailAnimationDurationMillis)),
+        ) {
             Text(
                 text = title,
                 color = if (selected) TextPrimary else TextSecondary,

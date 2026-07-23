@@ -61,7 +61,10 @@ class ToolboxViewModel(
         synchronized(stateLock) {
             val selected = normalizeDestination(destination, mutableUiState.value.visibleTools)
             val current = mutableUiState.value.destination
-            if (selected == current) return
+            if (selected == current) {
+                updateStateLocked { it.copy(railExpanded = !it.railExpanded) }
+                return
+            }
 
             lastNonSettingsDestination = if (selected == ToolboxDestination.Settings) {
                 current.takeUnless { it == ToolboxDestination.Settings }
@@ -70,7 +73,7 @@ class ToolboxViewModel(
                 selected
             }
             history.addLast(current)
-            updateStateLocked { it.copy(destination = selected) }
+            updateStateLocked { it.copy(destination = selected, railExpanded = false) }
         }
     }
 
