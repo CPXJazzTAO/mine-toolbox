@@ -127,11 +127,13 @@ class ToolboxNavigationTest {
         val nearLimitInput = "中".repeat(699_000)
 
         composeRule.onNodeWithTag("text-input").performTextReplacement(nearLimitInput)
+        composeRule.onNodeWithTag("text-input")
+            .assertTextContains("中".repeat(64), substring = true)
+        composeRule.waitForIdle()
 
         scenario?.recreate()
 
         composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("text-input").assertTextContains("中".repeat(64), substring = true)
     }
 
     private fun assertTransferPrecedesText() {

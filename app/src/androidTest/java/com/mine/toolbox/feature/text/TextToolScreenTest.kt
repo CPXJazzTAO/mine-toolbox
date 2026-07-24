@@ -513,9 +513,27 @@ class TextToolScreenTest {
         composeRule.onNodeWithTag("text-execute").performScrollTo().performClick()
 
         composeRule.onNodeWithTag("text-output")
-            .assertTextContains("Match 2", substring = true)
-            .assertTextContains("Value: FOO", substring = true)
-            .assertTextContains("Value: foo", substring = true)
+            .assertTextContains(
+                InstrumentationRegistry.getInstrumentation().targetContext.getString(
+                    R.string.text_result_regex_match,
+                    2,
+                ),
+                substring = true,
+            )
+            .assertTextContains(
+                InstrumentationRegistry.getInstrumentation().targetContext.getString(
+                    R.string.text_result_regex_value,
+                    "FOO",
+                ),
+                substring = true,
+            )
+            .assertTextContains(
+                InstrumentationRegistry.getInstrumentation().targetContext.getString(
+                    R.string.text_result_regex_value,
+                    "foo",
+                ),
+                substring = true,
+            )
     }
 
     @Test
