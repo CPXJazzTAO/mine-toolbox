@@ -37,9 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.platform.app.InstrumentationRegistry
+import com.mine.toolbox.R
 import com.mine.toolbox.feature.text.domain.TextCategory
 import com.mine.toolbox.feature.text.domain.TextError
+import com.mine.toolbox.feature.text.domain.TextErrorDetail
 import com.mine.toolbox.feature.text.domain.TextOperation
+import com.mine.toolbox.feature.text.domain.RegexSyntaxReason
 import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -388,12 +391,26 @@ class TextToolScreenTest {
                     input = "text",
                     processingState = ProcessingState.ERROR,
                     error = TextError.INVALID_REGEX,
-                    errorDetail = "unexpected [",
+                    errorDetail = TextErrorDetail.RegexSyntax(
+                        index = 0,
+                        reason = RegexSyntaxReason.UNCLOSED_CHARACTER_CLASS,
+                    ),
                 ),
             )
         }
 
-        composeRule.onNodeWithText("正则表达式无效：unexpected [").assertIsDisplayed()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val detail = context.getString(
+            R.string.text_error_detail_position,
+            0,
+            context.getString(R.string.text_error_reason_unclosed_character_class),
+        )
+        val expected = context.getString(
+            R.string.text_error_with_detail,
+            context.getString(R.string.text_error_invalid_regex),
+            detail,
+        )
+        composeRule.onNodeWithText(expected).assertIsDisplayed()
     }
 
     @Test
@@ -566,7 +583,7 @@ class TextToolScreenTest {
             )
             else -> state
         }
-        TextToolAction.UseResultAsInput -> state.copy(input = state.output, error = null)
+        is TextToolAction.UseResultAsInput -> state.copy(input = action.renderedOutput, error = null)
         TextToolAction.ClearInput -> state.copy(input = "", error = null)
         TextToolAction.ClearResult -> state.copy(
             output = "",

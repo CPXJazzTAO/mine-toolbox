@@ -46,8 +46,102 @@ data class TextRequest(
 )
 
 sealed interface TextResult {
-    data class Success(val output: String, val metadata: Map<String, String> = emptyMap()) : TextResult
-    data class Failure(val error: TextError, val detail: String? = null) : TextResult
+    data class Success(
+        val output: String,
+        val metadata: Map<String, String> = emptyMap(),
+        val structured: StructuredTextResult? = null,
+    ) : TextResult
+
+    data class Failure(
+        val error: TextError,
+        val detail: TextErrorDetail? = null,
+    ) : TextResult
+}
+
+sealed interface StructuredTextResult
+
+enum class JwtTimeClaim { EXPIRATION, ISSUED_AT, NOT_BEFORE }
+
+data class JwtTextResult(
+    val header: String,
+    val payload: String,
+    val signaturePresent: Boolean,
+    val signatureVerified: Boolean = false,
+    val timeClaims: Map<JwtTimeClaim, String> = emptyMap(),
+) : StructuredTextResult
+
+enum class TimestampDirection { TO_DATE, TO_TIMESTAMP }
+
+enum class TimestampUnit { SECONDS, MILLISECONDS }
+
+data class TimestampTextResult(
+    val direction: TimestampDirection,
+    val localDateTime: String,
+    val utcDateTime: String,
+    val zoneId: String,
+    val epochSeconds: Long,
+    val sourceUnit: TimestampUnit?,
+) : StructuredTextResult
+
+data class BoundedText(
+    val value: String,
+    val truncated: Boolean = false,
+)
+
+data class RegexGroupRecord(
+    val index: Int,
+    val start: Int?,
+    val endExclusive: Int?,
+    val value: BoundedText?,
+)
+
+data class RegexMatchRecord(
+    val start: Int,
+    val endExclusive: Int,
+    val value: BoundedText,
+    val groups: List<RegexGroupRecord> = emptyList(),
+)
+
+data class RegexTextResult(
+    val matches: List<RegexMatchRecord>,
+    val truncatedByMatchLimit: Boolean = false,
+    val truncatedByOutputLimit: Boolean = false,
+    val truncatedGroups: Boolean = false,
+    val matchLimit: Int = REGEX_MATCH_LIMIT,
+    val outputByteLimit: Int = REGEX_OUTPUT_BYTE_LIMIT,
+) : StructuredTextResult
+
+sealed interface TextErrorDetail {
+    data class JsonSyntax(
+        val offset: Int?,
+        val reason: JsonSyntaxReason,
+    ) : TextErrorDetail
+
+    data class RegexSyntax(
+        val index: Int?,
+        val reason: RegexSyntaxReason,
+    ) : TextErrorDetail
+}
+
+enum class JsonSyntaxReason {
+    UNEXPECTED_TOKEN,
+    UNEXPECTED_END,
+    INVALID_ESCAPE,
+    TRAILING_CONTENT,
+    MALFORMED,
+}
+
+enum class RegexSyntaxReason {
+    UNCLOSED_CHARACTER_CLASS,
+    UNCLOSED_GROUP,
+    UNEXPECTED_CLOSING_DELIMITER,
+    TRAILING_ESCAPE,
+    INVALID_ESCAPE,
+    INVALID_CHARACTER_CLASS,
+    INVALID_REPETITION,
+    UNSUPPORTED_FEATURE,
+    PATTERN_TOO_LARGE,
+    MALFORMED,
 }
 
 enum class TextError {
@@ -63,3 +157,8 @@ enum class TextError {
     INPUT_TOO_LARGE,
     UNKNOWN,
 }
+
+internal const val REGEX_PATTERN_BYTE_LIMIT = 16 * 1024
+internal const val REGEX_MATCH_LIMIT = 256
+internal const val REGEX_CAPTURE_GROUP_LIMIT = 64
+internal const val REGEX_OUTPUT_BYTE_LIMIT = 64 * 1024

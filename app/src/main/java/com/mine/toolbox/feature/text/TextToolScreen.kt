@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,14 +68,20 @@ import androidx.compose.ui.unit.sp
 import com.mine.toolbox.R
 import com.mine.toolbox.feature.text.domain.TextCategory
 import com.mine.toolbox.feature.text.domain.TextError
+import com.mine.toolbox.feature.text.domain.TextErrorDetail
 import com.mine.toolbox.feature.text.domain.TextOperation
 import com.mine.toolbox.feature.text.domain.TextOptions
+import com.mine.toolbox.feature.text.domain.JwtTextResult
+import com.mine.toolbox.feature.text.domain.JwtTimeClaim
+import com.mine.toolbox.feature.text.domain.RegexTextResult
+import com.mine.toolbox.feature.text.domain.TimestampTextResult
 import com.mine.toolbox.ui.theme.Background
 import com.mine.toolbox.ui.theme.Primary
 import com.mine.toolbox.ui.theme.Surface
 import com.mine.toolbox.ui.theme.SurfaceBorder
 import com.mine.toolbox.ui.theme.TextPrimary
 import com.mine.toolbox.ui.theme.TextSecondary
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 sealed interface TextToolAction {
@@ -83,7 +90,7 @@ sealed interface TextToolAction {
     data class UpdateInput(val input: String) : TextToolAction
     data class UpdateOptions(val options: TextOptions) : TextToolAction
     data object Execute : TextToolAction
-    data object UseResultAsInput : TextToolAction
+    data class UseResultAsInput(val renderedOutput: String) : TextToolAction
     data object ClearInput : TextToolAction
     data object ClearResult : TextToolAction
 }
@@ -98,6 +105,7 @@ fun TextToolScreen(
     val coroutineScope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
     val copiedMessage = stringResource(R.string.text_result_copied)
+    val renderedOutput = localizedResult(state)
 
     Scaffold(
         modifier = Modifier.testTag("text-tool-screen"),
@@ -118,11 +126,8 @@ fun TextToolScreen(
             val compact = maxWidth < 600.dp
             if (compact) {
                 val listState = rememberLazyListState()
-                LaunchedEffect(state.processingState, state.output) {
-                    if (
-                        state.processingState == ProcessingState.SUCCESS &&
-                        state.output.isNotEmpty()
-                    ) {
+                LaunchedEffect(state.processingState, state.structuredResult, state.output) {
+                    if (state.processingState == ProcessingState.SUCCESS) {
                         listState.animateScrollToItem(4)
                     }
                 }
@@ -150,15 +155,16 @@ fun TextToolScreen(
                             state = state,
                             onAction = onAction,
                             onCopy = {
-                                clipboardManager.setText(AnnotatedString(state.output))
+                                clipboardManager.setText(AnnotatedString(renderedOutput.text))
                                 coroutineScope.launch {
                                     snackbarHostState.showSnackbar(copiedMessage)
                                 }
                             },
                             onUseResultAsInput = {
-                                onAction(TextToolAction.UseResultAsInput)
+                                onAction(TextToolAction.UseResultAsInput(renderedOutput.text))
                                 coroutineScope.launch { listState.animateScrollToItem(3) }
                             },
+                            renderedOutput = renderedOutput,
                             modifier = Modifier.testTag("text-result-pane"),
                         )
                     }
@@ -195,14 +201,15 @@ fun TextToolScreen(
                                 state = state,
                                 onAction = onAction,
                                 onCopy = {
-                                    clipboardManager.setText(AnnotatedString(state.output))
+                                    clipboardManager.setText(AnnotatedString(renderedOutput.text))
                                     coroutineScope.launch {
                                         snackbarHostState.showSnackbar(copiedMessage)
                                     }
                                 },
                                 onUseResultAsInput = {
-                                    onAction(TextToolAction.UseResultAsInput)
+                                    onAction(TextToolAction.UseResultAsInput(renderedOutput.text))
                                 },
+                                renderedOutput = renderedOutput,
                             )
                         }
                     }
@@ -239,7 +246,9 @@ private fun CategoryTabs(
         modifier = Modifier
             .fillMaxWidth()
             .background(Surface, RoundedCornerShape(12.dp))
-            .border(1.dp, SurfaceBorder, RoundedCornerShape(12.dp)),
+            .border(1.dp, SurfaceBorder, RoundedCornerShape(12.dp))
+            .selectableGroup()
+            .testTag("text-category-group"),
     ) {
         TextCategory.entries.forEach { category ->
             val selected = state.category == category
@@ -247,7 +256,7 @@ private fun CategoryTabs(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .testTag("text-category-${category.name.lowercase()}")
+                    .testTag("text-category-${category.name.lowercase(Locale.ROOT)}")
                     .selectable(
                         selected = selected,
                         onClick = { onAction(TextToolAction.SelectCategory(category)) },
@@ -352,7 +361,7 @@ private fun InputPane(
         state.error?.let { error ->
             Spacer(Modifier.height(12.dp))
             val errorMessage = stringResource(error.messageRes())
-            val detail = state.errorDetail?.takeIf(String::isNotBlank)
+            val detail = state.errorDetail?.localizedDescription()
             Text(
                 text = if (detail == null) {
                     errorMessage
@@ -571,8 +580,14 @@ private fun ResultPane(
     onAction: (TextToolAction) -> Unit,
     onCopy: () -> Unit,
     onUseResultAsInput: () -> Unit,
+    renderedOutput: RenderedText,
     modifier: Modifier = Modifier,
 ) {
+    val metadata = localizedMetadata(state, renderedOutput)
+    val hasResult = state.processingState == ProcessingState.SUCCESS ||
+        state.structuredResult != null ||
+        state.output.isNotEmpty() ||
+        state.metadata.isNotEmpty()
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -583,7 +598,7 @@ private fun ResultPane(
         SectionLabel(R.string.text_result_label)
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
-            value = state.output,
+            value = renderedOutput.text,
             onValueChange = {},
             modifier = Modifier
                 .fillMaxWidth()
@@ -595,10 +610,9 @@ private fun ResultPane(
             placeholder = { Text(stringResource(R.string.text_result_placeholder)) },
             textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary),
         )
-        if (state.metadata.isNotEmpty()) {
+        if (metadata.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            state.metadata.forEach { (key, value) ->
-                val label = stringResource(key.metadataLabelRes())
+            metadata.forEach { (label, value) ->
                 Text(
                     text = stringResource(R.string.text_metadata_label_value, label, value),
                     color = TextSecondary,
@@ -616,7 +630,7 @@ private fun ResultPane(
             val copyDescription = stringResource(R.string.text_copy_result)
             IconButton(
                 onClick = onCopy,
-                enabled = state.output.isNotEmpty(),
+                enabled = renderedOutput.text.isNotEmpty(),
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("text-copy-result")
@@ -625,12 +639,12 @@ private fun ResultPane(
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
                     contentDescription = null,
-                    tint = if (state.output.isNotEmpty()) Primary else TextSecondary,
+                    tint = if (renderedOutput.text.isNotEmpty()) Primary else TextSecondary,
                 )
             }
             TextButton(
                 onClick = onUseResultAsInput,
-                enabled = state.output.isNotEmpty(),
+                enabled = renderedOutput.text.isNotEmpty(),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("text-use-result"),
@@ -639,7 +653,8 @@ private fun ResultPane(
             }
             TextButton(
                 onClick = { onAction(TextToolAction.ClearResult) },
-                enabled = state.output.isNotEmpty() || state.error != null,
+                enabled = hasResult || state.error != null ||
+                    state.processingState == ProcessingState.PROCESSING,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("text-clear-result"),
@@ -647,6 +662,173 @@ private fun ResultPane(
                 Text(stringResource(R.string.text_clear_result))
             }
         }
+    }
+}
+
+@Composable
+private fun localizedResult(state: TextToolUiState): RenderedText = when (
+    val structured = state.structuredResult
+) {
+    is JwtTextResult -> {
+        val header = stringResource(R.string.text_result_jwt_header)
+        val payload = stringResource(R.string.text_result_jwt_payload)
+        RenderedText(
+            text = buildString {
+                append(header)
+                append(":\n")
+                append(structured.header)
+                append("\n\n")
+                append(payload)
+                append(":\n")
+                append(structured.payload)
+            },
+        )
+    }
+
+    is TimestampTextResult -> RenderedText(
+        text = listOf(
+            stringResource(R.string.text_result_local_time, structured.localDateTime),
+            stringResource(R.string.text_result_utc_time, structured.utcDateTime),
+            stringResource(R.string.text_result_timezone, structured.zoneId),
+            stringResource(R.string.text_result_epoch_seconds, structured.epochSeconds),
+        ).joinToString("\n"),
+    )
+
+    is RegexTextResult -> formatRegexResult(
+        result = structured,
+        labels = RegexResultLabels(
+            match = stringResource(R.string.text_result_regex_match),
+            range = stringResource(R.string.text_result_regex_range),
+            value = stringResource(R.string.text_result_regex_value),
+            group = stringResource(R.string.text_result_regex_group),
+            truncated = stringResource(R.string.text_result_regex_truncated),
+        ),
+    )
+
+    null -> RenderedText(state.output)
+}
+
+@Composable
+private fun localizedMetadata(
+    state: TextToolUiState,
+    renderedOutput: RenderedText,
+): List<Pair<String, String>> = buildList {
+    state.metadata.forEach { (key, value) ->
+        add(stringResource(key.metadataLabelRes()) to value)
+    }
+    when (val structured = state.structuredResult) {
+        is JwtTextResult -> {
+            add(
+                stringResource(R.string.text_metadata_signature_present) to
+                    stringResource(
+                        if (structured.signaturePresent) {
+                            R.string.text_value_yes
+                        } else {
+                            R.string.text_value_no
+                        },
+                    ),
+            )
+            add(
+                stringResource(R.string.text_metadata_signature_verified) to
+                    stringResource(
+                        if (structured.signatureVerified) {
+                            R.string.text_value_yes
+                        } else {
+                            R.string.text_value_no
+                        },
+                    ),
+            )
+            structured.timeClaims.forEach { (claim, value) ->
+                val label = when (claim) {
+                    JwtTimeClaim.EXPIRATION -> R.string.text_metadata_expiration
+                    JwtTimeClaim.ISSUED_AT -> R.string.text_metadata_issued_at
+                    JwtTimeClaim.NOT_BEFORE -> R.string.text_metadata_not_before
+                }
+                add(stringResource(label) to value)
+            }
+        }
+
+        is RegexTextResult -> {
+            add(
+                stringResource(R.string.text_metadata_match_count) to
+                    structured.matches.size.toString(),
+            )
+            if (structured.truncatedByMatchLimit) {
+                add(
+                    stringResource(R.string.text_metadata_truncation) to
+                        stringResource(R.string.text_truncation_match_limit, structured.matchLimit),
+                )
+            }
+            if (structured.truncatedByOutputLimit || renderedOutput.truncatedByOutputLimit) {
+                add(
+                    stringResource(R.string.text_metadata_truncation) to
+                        stringResource(
+                            R.string.text_truncation_output_limit,
+                            structured.outputByteLimit,
+                        ),
+                )
+            }
+            if (structured.truncatedGroups) {
+                add(
+                    stringResource(R.string.text_metadata_truncation) to
+                        stringResource(R.string.text_truncation_group_limit),
+                )
+            }
+        }
+
+        is TimestampTextResult,
+        null,
+        -> Unit
+    }
+}
+
+@Composable
+private fun TextErrorDetail.localizedDescription(): String {
+    val reason = when (this) {
+        is TextErrorDetail.JsonSyntax -> when (reason) {
+            com.mine.toolbox.feature.text.domain.JsonSyntaxReason.UNEXPECTED_TOKEN ->
+                R.string.text_error_reason_unexpected_token
+            com.mine.toolbox.feature.text.domain.JsonSyntaxReason.UNEXPECTED_END ->
+                R.string.text_error_reason_unexpected_end
+            com.mine.toolbox.feature.text.domain.JsonSyntaxReason.INVALID_ESCAPE ->
+                R.string.text_error_reason_invalid_escape
+            com.mine.toolbox.feature.text.domain.JsonSyntaxReason.TRAILING_CONTENT ->
+                R.string.text_error_reason_trailing_content
+            com.mine.toolbox.feature.text.domain.JsonSyntaxReason.MALFORMED ->
+                R.string.text_error_reason_malformed
+        }
+
+        is TextErrorDetail.RegexSyntax -> when (reason) {
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.UNCLOSED_CHARACTER_CLASS ->
+                R.string.text_error_reason_unclosed_character_class
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.UNCLOSED_GROUP ->
+                R.string.text_error_reason_unclosed_group
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.UNEXPECTED_CLOSING_DELIMITER ->
+                R.string.text_error_reason_unexpected_closing_delimiter
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.TRAILING_ESCAPE ->
+                R.string.text_error_reason_trailing_escape
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.INVALID_ESCAPE ->
+                R.string.text_error_reason_invalid_escape
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.INVALID_CHARACTER_CLASS ->
+                R.string.text_error_reason_invalid_character_class
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.INVALID_REPETITION ->
+                R.string.text_error_reason_invalid_repetition
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.UNSUPPORTED_FEATURE ->
+                R.string.text_error_reason_unsupported_regex
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.PATTERN_TOO_LARGE ->
+                R.string.text_error_reason_regex_too_large
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.MALFORMED ->
+                R.string.text_error_reason_malformed
+        }
+    }.let { stringResource(it) }
+    val index = when (this) {
+        is TextErrorDetail.JsonSyntax -> offset
+        is TextErrorDetail.RegexSyntax -> index
+    }
+    return if (index == null) {
+        reason
+    } else {
+        stringResource(R.string.text_error_detail_position, index, reason)
     }
 }
 

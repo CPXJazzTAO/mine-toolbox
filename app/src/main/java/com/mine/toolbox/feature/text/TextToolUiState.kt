@@ -2,8 +2,10 @@ package com.mine.toolbox.feature.text
 
 import com.mine.toolbox.feature.text.domain.TextCategory
 import com.mine.toolbox.feature.text.domain.TextError
+import com.mine.toolbox.feature.text.domain.TextErrorDetail
 import com.mine.toolbox.feature.text.domain.TextOperation
 import com.mine.toolbox.feature.text.domain.TextOptions
+import com.mine.toolbox.feature.text.domain.StructuredTextResult
 
 enum class ProcessingState { IDLE, PROCESSING, SUCCESS, ERROR }
 
@@ -15,6 +17,7 @@ data class TextToolUiState(
     val processingState: ProcessingState = ProcessingState.IDLE,
     val output: String = "",
     val metadata: Map<String, String> = emptyMap(),
+    val structuredResult: StructuredTextResult? = null,
     val error: TextError? = null,
-    val errorDetail: String? = null,
+    val errorDetail: TextErrorDetail? = null,
 )

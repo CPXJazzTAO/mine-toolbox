@@ -93,8 +93,8 @@ class TextToolViewModel(
                 withContext(processingDispatcher) { processor.process(request) }
             } catch (error: CancellationException) {
                 return@launch
-            } catch (error: Throwable) {
-                TextResult.Failure(TextError.UNKNOWN, error.message)
+            } catch (_: Exception) {
+                TextResult.Failure(TextError.UNKNOWN)
             }
 
             if (requestToken != activeRequestToken) return@launch
@@ -104,6 +104,7 @@ class TextToolViewModel(
                         processingState = ProcessingState.SUCCESS,
                         output = result.output,
                         metadata = result.metadata,
+                        structuredResult = result.structured,
                         error = null,
                         errorDetail = null,
                     )
@@ -121,8 +122,8 @@ class TextToolViewModel(
         }
     }
 
-    fun useResultAsInput() {
-        updateState { it.copy(input = it.output, error = null, errorDetail = null) }
+    fun useResultAsInput(renderedOutput: String = mutableUiState.value.output) {
+        updateState { it.copy(input = renderedOutput, error = null, errorDetail = null) }
     }
 
     fun clearInput() {
@@ -135,6 +136,7 @@ class TextToolViewModel(
                 processingState = ProcessingState.IDLE,
                 output = "",
                 metadata = emptyMap(),
+                structuredResult = null,
                 error = null,
                 errorDetail = null,
             )

@@ -16,7 +16,7 @@ class DefaultTextProcessor : TextProcessor {
             TextOperation.URL_ENCODE -> success(request.input.encodeUrlComponent())
             TextOperation.URL_DECODE -> success(request.input.decodeUrlComponent())
             TextOperation.HEX_ENCODE -> success(request.input.utf8Bytes().toLowercaseHex())
-            TextOperation.HEX_DECODE -> success(request.input.decodeHex().utf8String())
+            TextOperation.HEX_DECODE -> success(request.input.decodeHex().decodeUtf8Strict())
             TextOperation.HTML_ESCAPE -> success(request.input.escapeHtml())
             TextOperation.HTML_UNESCAPE -> success(request.input.unescapeHtml())
             TextOperation.UNICODE_ESCAPE -> success(request.input.escapeUnicode())
@@ -62,7 +62,7 @@ private fun errorFor(operation: TextOperation): TextError = if (operation == Tex
 
 internal fun String.utf8Bytes(): ByteArray = toByteArray(StandardCharsets.UTF_8)
 
-private fun ByteArray.utf8String(): String = try {
+internal fun ByteArray.decodeUtf8Strict(): String = try {
     StandardCharsets.UTF_8
         .newDecoder()
         .onMalformedInput(CodingErrorAction.REPORT)
@@ -78,7 +78,7 @@ private fun String.decodeBase64(): String {
     require(matches(Regex("(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")))
     val decoded = Base64.getDecoder().decode(this)
     require(Base64.getEncoder().encodeToString(decoded) == this)
-    return decoded.utf8String()
+    return decoded.decodeUtf8Strict()
 }
 
 private fun String.encodeUrlComponent(): String = buildString {
@@ -112,7 +112,7 @@ private fun String.decodeUrlComponent(): String {
             index += 1
         }
     }
-    return decoded.toByteArray().utf8String()
+    return decoded.toByteArray().decodeUtf8Strict()
 }
 
 private fun Int.isRfc3986Unreserved(): Boolean =

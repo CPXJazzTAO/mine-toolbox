@@ -3,6 +3,8 @@ package com.mine.toolbox.feature.text
 import androidx.lifecycle.SavedStateHandle
 import com.mine.toolbox.feature.text.domain.TextCategory
 import com.mine.toolbox.feature.text.domain.TextError
+import com.mine.toolbox.feature.text.domain.TextErrorDetail
+import com.mine.toolbox.feature.text.domain.JsonSyntaxReason
 import com.mine.toolbox.feature.text.domain.TextOperation
 import com.mine.toolbox.feature.text.domain.TextOptions
 import com.mine.toolbox.feature.text.domain.TextProcessor
@@ -146,8 +148,12 @@ class TextToolViewModelTest {
 
     @Test
     fun `processor failure is exposed as error state`() = runTest {
+        val detail = TextErrorDetail.JsonSyntax(
+            offset = 0,
+            reason = JsonSyntaxReason.UNEXPECTED_TOKEN,
+        )
         val viewModel = textToolViewModel(
-            RecordingProcessor(TextResult.Failure(TextError.INVALID_JSON, "bad JSON")),
+            RecordingProcessor(TextResult.Failure(TextError.INVALID_JSON, detail)),
         )
 
         viewModel.execute()
@@ -155,7 +161,7 @@ class TextToolViewModelTest {
 
         assertEquals(ProcessingState.ERROR, viewModel.uiState.value.processingState)
         assertEquals(TextError.INVALID_JSON, viewModel.uiState.value.error)
-        assertEquals("bad JSON", viewModel.uiState.value.errorDetail)
+        assertEquals(detail, viewModel.uiState.value.errorDetail)
         assertEquals("", viewModel.uiState.value.output)
     }
 
@@ -170,7 +176,7 @@ class TextToolViewModelTest {
 
         assertEquals(ProcessingState.ERROR, viewModel.uiState.value.processingState)
         assertEquals(TextError.UNKNOWN, viewModel.uiState.value.error)
-        assertEquals("processor exploded", viewModel.uiState.value.errorDetail)
+        assertNull(viewModel.uiState.value.errorDetail)
     }
 
     @Test

@@ -25,7 +25,9 @@ fun TextToolRoute() {
                 is TextToolAction.UpdateInput -> viewModel.updateInput(action.input)
                 is TextToolAction.UpdateOptions -> viewModel.updateOptions(action.options)
                 TextToolAction.Execute -> viewModel.execute()
-                TextToolAction.UseResultAsInput -> viewModel.useResultAsInput()
+                is TextToolAction.UseResultAsInput -> {
+                    viewModel.useResultAsInput(action.renderedOutput)
+                }
                 TextToolAction.ClearInput -> viewModel.clearInput()
                 TextToolAction.ClearResult -> viewModel.clearResult()
             }
