@@ -107,6 +107,7 @@
     <string name="text_error_reason_invalid_repetition">重复限定符无效</string>
     <string name="text_error_reason_unsupported_regex">此正则语法不受安全引擎支持</string>
     <string name="text_error_reason_regex_too_large">正则表达式过长</string>
+    <string name="text_error_reason_regex_too_complex">正则表达式复杂度超过安全上限</string>
     <string name="text_result_jwt_header">JWT 头部</string>
     <string name="text_result_jwt_payload">JWT 载荷</string>
     <string name="text_result_local_time">本地/所选时区：%1$s</string>

@@ -44,12 +44,18 @@ private suspend fun regexMatches(input: String, options: TextOptions): TextResul
         return invalidRegex(RegexSyntaxReason.PATTERN_TOO_LARGE)
     }
     diagnoseStructuralRegexError(options.regexPattern)?.let { return TextResult.Failure(TextError.INVALID_REGEX, it) }
+    if (exceedsRegexProgramBudget(options.regexPattern)) {
+        return invalidRegex(RegexSyntaxReason.PATTERN_TOO_COMPLEX)
+    }
 
     return try {
         var flags = 0
         if (options.ignoreCase) flags = flags or Pattern.CASE_INSENSITIVE
         if (options.multiline) flags = flags or Pattern.MULTILINE
         val pattern = Pattern.compile(options.regexPattern, flags)
+        if (pattern.programSize() > REGEX_PROGRAM_SIZE_LIMIT) {
+            return invalidRegex(RegexSyntaxReason.PATTERN_TOO_COMPLEX)
+        }
         currentCoroutineContext().ensureActive()
         val matcher = pattern.matcher(input)
         val matches = ArrayList<RegexMatchRecord>(minOf(REGEX_MATCH_LIMIT, 32))
@@ -204,6 +210,148 @@ private fun diagnoseStructuralRegexError(pattern: String): TextErrorDetail.Regex
         else -> null
     }
 }
+
+private fun exceedsRegexProgramBudget(pattern: String): Boolean {
+    val parentFrames = ArrayDeque<RegexComplexityFrame>()
+    var frame = RegexComplexityFrame()
+    var index = 0
+    while (index < pattern.length) {
+        when (val character = pattern[index]) {
+            '\\' -> {
+                val escaped = pattern.getOrNull(index + 1)
+                if (escaped == 'Q') {
+                    val quotedEnd = pattern.indexOf("\\E", startIndex = index + 2)
+                    val endExclusive = if (quotedEnd >= 0) quotedEnd + 2 else pattern.length
+                    frame.addAtom((endExclusive - index).coerceAtLeast(1))
+                    index = endExclusive
+                } else if (
+                    escaped != null &&
+                    escaped in "pPx" &&
+                    pattern.getOrNull(index + 2) == '{'
+                ) {
+                    val propertyEnd = pattern.indexOf('}', startIndex = index + 3)
+                    frame.addAtom(1)
+                    index = if (propertyEnd >= 0) propertyEnd + 1 else pattern.length
+                } else {
+                    frame.addAtom(1)
+                    index += if (escaped == null) 1 else 2
+                }
+            }
+
+            '[' -> {
+                index += 1
+                var escaped = false
+                while (index < pattern.length) {
+                    val classCharacter = pattern[index]
+                    index += 1
+                    if (escaped) {
+                        escaped = false
+                    } else if (classCharacter == '\\') {
+                        escaped = true
+                    } else if (classCharacter == ']') {
+                        break
+                    }
+                }
+                frame.addAtom(1)
+            }
+
+            '(' -> {
+                parentFrames.addLast(frame)
+                frame = RegexComplexityFrame()
+                index += 1
+            }
+
+            ')' -> {
+                val groupCost = boundedRegexCostAdd(frame.total, 2)
+                frame = parentFrames.removeLast()
+                frame.addAtom(groupCost)
+                index += 1
+            }
+
+            '{' -> {
+                val repetition = parseCountedRepetition(pattern, index)
+                if (repetition != null && frame.lastAtom > 0) {
+                    frame.repeatLastAtom(repetition.maximumCopies)
+                    index = repetition.endExclusive
+                } else {
+                    frame.addAtom(1)
+                    index += 1
+                }
+            }
+
+            '*', '+', '?' -> {
+                if (frame.lastAtom > 0) {
+                    frame.repeatLastAtom(2)
+                } else {
+                    frame.addAtom(1)
+                }
+                index += 1
+            }
+
+            else -> {
+                frame.addAtom(if (character == '|') 2 else 1)
+                index += 1
+            }
+        }
+        if (frame.total > REGEX_PROGRAM_SIZE_LIMIT) return true
+    }
+    return frame.total > REGEX_PROGRAM_SIZE_LIMIT
+}
+
+private data class CountedRepetition(
+    val maximumCopies: Int,
+    val endExclusive: Int,
+)
+
+private fun parseCountedRepetition(
+    pattern: String,
+    startIndex: Int,
+): CountedRepetition? {
+    val endIndex = pattern.indexOf('}', startIndex = startIndex + 1)
+    if (endIndex < 0) return null
+    val body = pattern.substring(startIndex + 1, endIndex)
+    val comma = body.indexOf(',')
+    val minimumText = if (comma < 0) body else body.substring(0, comma)
+    val minimum = minimumText.toIntOrNull() ?: return null
+    val maximum = when {
+        comma < 0 -> minimum
+        comma != body.lastIndex -> body.substring(comma + 1).toIntOrNull() ?: return null
+        else -> if (minimum == Int.MAX_VALUE) Int.MAX_VALUE else minimum + 1
+    }
+    return CountedRepetition(
+        maximumCopies = maximum.coerceAtLeast(1),
+        endExclusive = endIndex + 1,
+    )
+}
+
+private class RegexComplexityFrame {
+    var total: Int = 0
+        private set
+    var lastAtom: Int = 0
+        private set
+
+    fun addAtom(cost: Int) {
+        val boundedCost = cost.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1)
+        total = boundedRegexCostAdd(total, boundedCost)
+        lastAtom = boundedCost
+    }
+
+    fun repeatLastAtom(copies: Int) {
+        val repeatedCost = boundedRegexCostMultiply(lastAtom, copies)
+        total = boundedRegexCostAdd(total - lastAtom, repeatedCost)
+        lastAtom = repeatedCost
+    }
+}
+
+private fun boundedRegexCostAdd(left: Int, right: Int): Int =
+    (left.toLong() + right.toLong())
+        .coerceAtMost((REGEX_PROGRAM_SIZE_LIMIT + 1).toLong())
+        .toInt()
+
+private fun boundedRegexCostMultiply(left: Int, right: Int): Int =
+    (left.toLong() * right.toLong())
+        .coerceAtMost((REGEX_PROGRAM_SIZE_LIMIT + 1).toLong())
+        .toInt()
 
 private fun locateRegexError(pattern: String, reason: RegexSyntaxReason): Int? = when (reason) {
     RegexSyntaxReason.TRAILING_ESCAPE -> pattern.lastIndex.takeIf { it >= 0 }

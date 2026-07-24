@@ -818,6 +818,8 @@ private fun TextErrorDetail.localizedDescription(): String {
                 R.string.text_error_reason_unsupported_regex
             com.mine.toolbox.feature.text.domain.RegexSyntaxReason.PATTERN_TOO_LARGE ->
                 R.string.text_error_reason_regex_too_large
+            com.mine.toolbox.feature.text.domain.RegexSyntaxReason.PATTERN_TOO_COMPLEX ->
+                R.string.text_error_reason_regex_too_complex
             com.mine.toolbox.feature.text.domain.RegexSyntaxReason.MALFORMED ->
                 R.string.text_error_reason_malformed
         }

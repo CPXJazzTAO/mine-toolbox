@@ -182,6 +182,26 @@ class TextProcessorsTest {
         assertTrue((result.structured as RegexTextResult).matches.isEmpty())
     }
 
+    @Test(timeout = 1_500)
+    fun `regex rejects nested counted repetition before re2j expands its program`() {
+        assertEquals(
+            TextResult.Failure(
+                TextError.INVALID_REGEX,
+                TextErrorDetail.RegexSyntax(
+                    index = null,
+                    reason = RegexSyntaxReason.PATTERN_TOO_COMPLEX,
+                ),
+            ),
+            processor.processBlocking(
+                TextRequest(
+                    TextOperation.REGEX_MATCH,
+                    "a",
+                    TextOptions(regexPattern = "(a{1000}){1000}"),
+                ),
+            ),
+        )
+    }
+
     @Test
     fun `regex caps retained capture bytes and exposes output truncation`() {
         val result = processor.processBlocking(

@@ -141,6 +141,7 @@ enum class RegexSyntaxReason {
     INVALID_REPETITION,
     UNSUPPORTED_FEATURE,
     PATTERN_TOO_LARGE,
+    PATTERN_TOO_COMPLEX,
     MALFORMED,
 }
 
@@ -162,3 +163,4 @@ internal const val REGEX_PATTERN_BYTE_LIMIT = 16 * 1024
 internal const val REGEX_MATCH_LIMIT = 256
 internal const val REGEX_CAPTURE_GROUP_LIMIT = 64
 internal const val REGEX_OUTPUT_BYTE_LIMIT = 64 * 1024
+internal const val REGEX_PROGRAM_SIZE_LIMIT = 64 * 1024
