@@ -6,7 +6,7 @@
 
 **Architecture:** 使用纯 Kotlin `TextProcessor` 和稳定 `TextOperation` 模型隔离所有转换逻辑，`TextToolViewModel` 负责校验、取消和最新结果优先，Compose 页面只渲染状态。侧边栏点击语义收敛到 `ToolboxViewModel.select`，动画只消费现有 `railExpanded` 状态，避免 UI 与导航各自维护状态。
 
-**Tech Stack:** Kotlin 2.3.21、Java 17、Jetpack Compose Material 3、AndroidX ViewModel、Kotlin Coroutines 1.10.2、kotlinx-serialization-json、JUnit 4、Compose UI Test、Android API 26–36。
+**Tech Stack:** Kotlin 2.3.21、Java 17、Jetpack Compose Material 3、AndroidX ViewModel、Kotlin Coroutines 1.10.2、kotlinx-serialization-json、RE2/J 1.8、JUnit 4、Compose UI Test、Android API 26–36。
 
 ## Global Constraints
 
@@ -24,17 +24,19 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `feature/text/domain/TextOperation.kt` | 稳定操作 ID、分类、选项和错误类型 |
-| `feature/text/domain/TextProcessor.kt` | 纯 Kotlin 处理器接口、请求和结果 |
-| `feature/text/domain/EncodingProcessors.kt` | Base64、URL、Hex、HTML、Unicode |
+| `feature/text/domain/TextOperation.kt` | 稳定操作 ID、请求选项、类型化结果和错误详情 |
+| `feature/text/domain/TextProcessor.kt` | 可协作取消的纯 Kotlin 挂起处理器接口 |
+| `feature/text/domain/EncodingProcessors.kt` | Base64、URL、Hex、HTML、Unicode，以及操作 ID 到处理器的唯一分派 |
 | `feature/text/domain/HashProcessors.kt` | MD5、SHA-1、SHA-256、SHA-512 |
 | `feature/text/domain/StructuredProcessors.kt` | JSON、JWT、时间戳 |
-| `feature/text/domain/TextProcessors.kt` | 大小写、去重、排序、正则 |
-| `feature/text/domain/DefaultTextProcessor.kt` | 操作 ID 到处理器的唯一分派 |
+| `feature/text/domain/TextProcessors.kt` | 大小写、去重、排序、受资源上限保护的 RE2/J 正则 |
+| `feature/text/ResultFormatting.kt` | 在 UI 边界本地化、格式化结构化结果 |
+| `feature/text/SafeTextProcessing.kt` | 将普通异常映射为稳定错误，同时保留取消和致命错误语义 |
 | `feature/text/TextToolUiState.kt` | 页面状态与用户选项 |
-| `feature/text/TextToolViewModel.kt` | 校验、后台执行、取消和状态恢复 |
+| `feature/text/TextToolViewModel.kt` | 校验、后台执行、取消和有界状态恢复 |
 | `feature/text/TextToolScreen.kt` | 自适应文本工具页面 |
-| `feature/text/TextToolRoute.kt` | ViewModel 创建和页面绑定 |
+| `feature/text/TextToolRoute.kt` | ViewModel 创建、页面绑定和离页取消 |
+| `ui/tool/ToolContentLayoutMode.kt` | 由 shell 提供稳定的紧凑/宽屏内容布局模式 |
 
 ---
 
@@ -123,16 +125,19 @@ data class TextOptions(
 )
 data class TextRequest(val operation: TextOperation, val input: String, val options: TextOptions = TextOptions())
 sealed interface TextResult {
-    data class Success(val output: String, val metadata: Map<String, String> = emptyMap()) : TextResult
-    data class Failure(val error: TextError, val detail: String? = null) : TextResult
+    data class Success(
+        val output: String,
+        val metadata: Map<String, String> = emptyMap(),
+        val structured: StructuredTextResult? = null,
+    ) : TextResult
+    data class Failure(val error: TextError, val detail: TextErrorDetail? = null) : TextResult
 }
-enum class TextError { INVALID_BASE64, INVALID_URL, INVALID_HEX, INVALID_UNICODE, INVALID_JSON, INVALID_JWT, INVALID_TIMESTAMP, INVALID_DATE, INVALID_REGEX, INPUT_TOO_LARGE, UNKNOWN }
-fun interface TextProcessor { fun process(request: TextRequest): TextResult }
+fun interface TextProcessor { suspend fun process(request: TextRequest): TextResult }
 ```
 
 - [ ] **Step 4: Implement encoding processors and dispatcher**
 
-Implement UTF-8 conversions with `java.util.Base64`, `URLEncoder`/`URLDecoder`, explicit hex pairs, ordered HTML entity replacement, and Unicode code-point iteration. `DefaultTextProcessor` owns the only `when (request.operation)` dispatch and converts unexpected exceptions to `TextError.UNKNOWN`.
+Implement strict UTF-8 conversions. Base64 decode accepts only canonical padded RFC 4648 form and verifies a canonical round trip; Hex decode rejects invalid bytes and malformed UTF-8. URL conversion follows RFC 3986 component rules (`%20` for spaces and literal `+`) rather than form encoding. Unicode escape emits standard UTF-16 `\uXXXX` units, combines valid surrogate pairs and rejects isolated surrogates. `EncodingProcessors.kt` contains the only `when (request.operation)` dispatch. The UI boundary maps ordinary unexpected exceptions to `TextError.UNKNOWN`, but `CancellationException` and fatal `Error` must propagate.
 
 - [ ] **Step 5: Add fixed hash vector tests**
 
@@ -167,13 +172,13 @@ git commit -m "feat: add local text encoding and hash processors"
 - Modify: `app/build.gradle.kts`
 - Create: `app/src/main/java/com/mine/toolbox/feature/text/domain/StructuredProcessors.kt`
 - Create: `app/src/main/java/com/mine/toolbox/feature/text/domain/TextProcessors.kt`
-- Modify: `app/src/main/java/com/mine/toolbox/feature/text/domain/DefaultTextProcessor.kt`
+- Modify: `app/src/main/java/com/mine/toolbox/feature/text/domain/EncodingProcessors.kt`
 - Test: `app/src/test/java/com/mine/toolbox/feature/text/domain/StructuredProcessorsTest.kt`
 - Test: `app/src/test/java/com/mine/toolbox/feature/text/domain/TextProcessorsTest.kt`
 
 **Interfaces:**
 - Consumes: Task 1 `TextRequest` and `TextResult`.
-- Produces: complete `DefaultTextProcessor` for every `TextOperation`.
+- Produces: complete `DefaultTextProcessor` implementation in `EncodingProcessors.kt` for every `TextOperation`.
 
 - [ ] **Step 1: Add failing JSON/JWT tests**
 
@@ -214,7 +219,7 @@ implementation(libs.serialization.json)
 
 - [ ] **Step 4: Implement structured processors**
 
-Use `Json { prettyPrint = true; prettyPrintIndent = "  " }` for formatting and a compact `Json` instance for minification. Decode JWT segments with `Base64.getUrlDecoder()`, require exactly three segments, format Header and Payload independently, add `signatureVerified=false`, and convert numeric `exp`/`iat`/`nbf` metadata with `Instant`. Convert 10-digit timestamps as seconds and 13-digit timestamps as milliseconds; date input uses ISO `yyyy-MM-dd HH:mm:ss` plus explicit or device `ZoneId`.
+Use `Json { prettyPrint = true; prettyPrintIndent = "  " }` for formatting and a compact `Json` instance for minification. Return typed, UI-neutral JSON error details. Decode and validate all three JWT Base64URL segments, require exactly three segments, allow an empty signature segment, expose `signaturePresent` separately from the always-false `signatureVerified`, and return typed Header、Payload and `exp`/`iat`/`nbf` claim data for UI localization. Convert 10-digit timestamps as seconds and 13-digit timestamps as milliseconds; return selected/local time, UTC time, actual `ZoneId` and source unit. Date input uses ISO `yyyy-MM-dd HH:mm:ss` plus explicit or device `ZoneId`, and rejects DST gaps and overlaps instead of guessing.
 
 - [ ] **Step 5: Add failing text and regex tests**
 
@@ -237,7 +242,7 @@ Use `Json { prettyPrint = true; prettyPrintIndent = "  " }` for formatting and a
 
 - [ ] **Step 6: Implement text and regex processors**
 
-Use `Locale.ROOT` for case conversion, `LinkedHashSet` for stable deduplication, comparator options for ascending/descending and case sensitivity, and Kotlin `Regex` with `IGNORE_CASE`/`MULTILINE`. Regex output lists match index, half-open range, full value and numbered capture groups; no match returns `Success` with `matchCount=0`; `PatternSyntaxException` maps to `INVALID_REGEX`.
+Use `Locale.ROOT` for case conversion, `LinkedHashSet` for stable deduplication, and comparator options for ascending/descending and case sensitivity. Regex uses RE2/J 1.8 for linear-time matching; its documented dialect excludes lookaround and backreferences. Reject patterns over 16 KiB UTF-8, estimated or compiled programs over 64 Ki instructions, retain at most 256 matches、64 capture groups and 64 KiB formatted UTF-8 output, and check coroutine cancellation while scanning. Return typed match/range/group records and safe typed syntax reasons; UI resources provide all labels. No match remains a successful empty typed result.
 
 - [ ] **Step 7: Run complete domain suite**
 
@@ -263,7 +268,7 @@ git commit -m "feat: complete structured and regex text processors"
 
 **Interfaces:**
 - Consumes: `TextProcessor.process(TextRequest)`.
-- Produces: `TextToolViewModel.uiState` and intent methods `selectCategory`、`selectOperation`、`updateInput`、`updateOptions`、`execute`、`useResultAsInput`、`clearInput`、`clearResult`.
+- Produces: `TextToolViewModel.uiState` and intent methods `selectCategory`、`selectOperation`、`updateInput`、`updateOptions`、`execute`、`cancelProcessing`、`useResultAsInput`、`clearInput`、`clearResult`.
 
 - [ ] **Step 1: Write failing state and cancellation tests**
 
@@ -313,7 +318,7 @@ data class TextToolUiState(
 
 - [ ] **Step 4: Implement ViewModel with latest-job cancellation**
 
-Keep one `processingJob`; cancel it before each execution and when operation changes. Check `input.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024`, then call the processor on an injected `CoroutineDispatcher`. Only the active request token may publish a result. Save category, operation and input through `SavedStateHandle`; do not save output when its UTF-8 size exceeds 64 KiB.
+Keep one `processingJob`; cancel it before each execution and on every input/option/operation mutation. `TextToolRoute` also calls public idempotent `cancelProcessing()` when disposed. Check `input.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024`, then call the suspend processor on an injected `CoroutineDispatcher`; only the active request token may publish a result. Persist one atomic, versioned `SavedStateHandle` snapshot containing the stable operation ID and every option. Snapshot input is capped at 32 KiB UTF-8, regex pattern at 16 KiB and timezone at 256 bytes; an oversized live value is omitted rather than truncated. Never persist output or structured results.
 
 - [ ] **Step 5: Run ViewModel tests**
 
@@ -363,7 +368,7 @@ Expected: `FAILED` because `TextToolScreen` is missing.
 
 - [ ] **Step 3: Implement the screen skeleton**
 
-Use `Scaffold` + `LazyColumn` below 600 dp and a two-pane `Row` at 600 dp or wider. Render four category tabs, current operation chips, an `OutlinedTextField` input, operation-specific controls, execute button, selectable result field, copy/result-as-input/clear actions, progress indicator, and inline typed error. Add stable tags: `text-category-*`, `text-operation-*`, `text-input`, `text-execute`, `text-output`.
+Use `Scaffold` + `LazyColumn` in compact mode and a two-pane `Row` in wide mode. The shell derives a stable `ToolContentLayoutMode` from the outer width after reserving the maximum expanded rail width; therefore an outer 700 dp viewport remains compact through the complete 64→240 dp rail animation instead of reflowing mid-animation. Render four category tabs, current operation chips, an `OutlinedTextField` input, operation-specific controls, execute button, selectable result field, copy/result-as-input/clear actions, progress indicator, and inline typed error. Add stable tags: `text-category-*`, `text-operation-*`, `text-input`, `text-execute`, `text-output`.
 
 - [ ] **Step 4: Implement operation-specific controls and safety copy**
 
@@ -529,7 +534,7 @@ Expected: `BUILD SUCCESSFUL`; all unit/device tests pass, Lint has 0 errors, and
 
 - [ ] **Step 2: Perform API 36 device acceptance**
 
-Verify portrait 390×844, landscape, 200% font scale, keyboard visible, 2 MiB rejection, invalid JSON, JWT warning, regex captures, rotation restoration, repeated-current-entry expansion, expanded destination switch, rapid taps and Back behavior.
+Verify portrait 390×844, landscape, 200% font scale, real IME visibility through root-window insets, 2 MiB rejection, invalid JSON, JWT warning, regex captures, and real Activity recreation. Recreation coverage includes a small restorable snapshot and near-2 MiB live input that is deliberately omitted from saved state without a Binder failure. At an outer width of 700 dp, use a controlled clock to verify the page stays compact and the focused input keeps its position throughout the rail animation. Also verify repeated-current-entry expansion, expanded destination switch, rapid taps and Back behavior.
 
 - [ ] **Step 3: Capture and compare the real implementation**
 
