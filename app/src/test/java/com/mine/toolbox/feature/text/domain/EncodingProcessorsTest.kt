@@ -17,6 +17,27 @@ class EncodingProcessorsTest {
     }
 
     @Test
+    fun `base64 decoding requires canonical padding and valid utf8`() {
+        assertEquals(
+            TextResult.Success(""),
+            processor.process(TextRequest(TextOperation.BASE64_DECODE, "")),
+        )
+        listOf(
+            "YQ",
+            "YQ=",
+            "YQ===",
+            "YQ==\n",
+            "/w==",
+        ).forEach { invalid ->
+            assertEquals(
+                "Expected strict rejection for $invalid",
+                TextResult.Failure(TextError.INVALID_BASE64),
+                processor.process(TextRequest(TextOperation.BASE64_DECODE, invalid)),
+            )
+        }
+    }
+
+    @Test
     fun `invalid base64 is typed failure`() {
         assertEquals(
             TextResult.Failure(TextError.INVALID_BASE64),
@@ -25,14 +46,23 @@ class EncodingProcessorsTest {
     }
 
     @Test
-    fun `url encodes and decodes utf8`() {
+    fun `url uses rfc 3986 component semantics`() {
         assertEquals(
-            TextResult.Success("hello+%E4%BD%A0%E5%A5%BD"),
-            processor.process(TextRequest(TextOperation.URL_ENCODE, "hello 你好")),
+            TextResult.Success("hello%20%E4%BD%A0%E5%A5%BD%2B~"),
+            processor.process(TextRequest(TextOperation.URL_ENCODE, "hello 你好+~")),
         )
         assertEquals(
-            TextResult.Success("hello 你好"),
-            processor.process(TextRequest(TextOperation.URL_DECODE, "hello+%E4%BD%A0%E5%A5%BD")),
+            TextResult.Success("hello 你好+~"),
+            processor.process(
+                TextRequest(
+                    TextOperation.URL_DECODE,
+                    "hello%20%E4%BD%A0%E5%A5%BD%2B~",
+                ),
+            ),
+        )
+        assertEquals(
+            TextResult.Success("a+b"),
+            processor.process(TextRequest(TextOperation.URL_DECODE, "a+b")),
         )
     }
 
@@ -53,6 +83,14 @@ class EncodingProcessorsTest {
         assertEquals(
             TextResult.Success("你好"),
             processor.process(TextRequest(TextOperation.HEX_DECODE, "E4BDA0E5A5BD")),
+        )
+    }
+
+    @Test
+    fun `hex decoding rejects malformed utf8 bytes`() {
+        assertEquals(
+            TextResult.Failure(TextError.INVALID_HEX),
+            processor.process(TextRequest(TextOperation.HEX_DECODE, "ff")),
         )
     }
 
@@ -79,18 +117,32 @@ class EncodingProcessorsTest {
     @Test
     fun `unicode escaping round trips supplementary code points`() {
         val escaped = processor.process(TextRequest(TextOperation.UNICODE_ESCAPE, "A你好😀"))
-        assertEquals(TextResult.Success("\\u0041\\u4F60\\u597D\\u{1F600}"), escaped)
+        assertEquals(TextResult.Success("\\u0041\\u4F60\\u597D\\uD83D\\uDE00"), escaped)
         assertEquals(
             TextResult.Success("A你好😀"),
-            processor.process(TextRequest(TextOperation.UNICODE_UNESCAPE, "\\u0041\\u4F60\\u597D\\u{1F600}")),
+            processor.process(
+                TextRequest(
+                    TextOperation.UNICODE_UNESCAPE,
+                    "\\u0041\\u4F60\\u597D\\uD83D\\uDE00",
+                ),
+            ),
         )
     }
 
     @Test
-    fun `invalid unicode escape is typed failure`() {
-        assertEquals(
-            TextResult.Failure(TextError.INVALID_UNICODE),
-            processor.process(TextRequest(TextOperation.UNICODE_UNESCAPE, "\\u{110000}")),
-        )
+    fun `unicode decoding rejects nonstandard and unpaired surrogate escapes`() {
+        listOf(
+            "\\u{1F600}",
+            "\\uD83D",
+            "\\uDE00",
+            "\\uDE00\\uD83D",
+            "\\uD83D\\u0041",
+        ).forEach { invalid ->
+            assertEquals(
+                "Expected invalid Unicode failure for $invalid",
+                TextResult.Failure(TextError.INVALID_UNICODE),
+                processor.process(TextRequest(TextOperation.UNICODE_UNESCAPE, invalid)),
+            )
+        }
     }
 }
