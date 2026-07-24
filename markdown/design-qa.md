@@ -2,9 +2,14 @@
 
 ## 验收结论
 
-final result: passed
+final result: blocked
 
 验收日期：2026-07-24。
+
+阻塞说明：最终分支审查确认当前实现仍存在 SavedState 容量、任务真实取消、
+正则资源上限、Unicode/JWT/时间戳契约、错误边界和 700 dp 响应式布局等未关闭项。
+在修复后的同一源码状态完成 fresh JVM、Lint、Debug APK、API 36 设备门禁与视觉复验前，
+本页后续旧记录仅作为 `2778aa2` 基线历史，不构成发布通过结论。
 
 ## 视觉真相、实拍与归一化比较
 
