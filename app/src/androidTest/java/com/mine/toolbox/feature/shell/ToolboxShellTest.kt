@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -261,6 +263,36 @@ class ToolboxShellTest {
     }
 
     @Test
+    fun text_layout_focus_and_scroll_stay_stable_through_700dp_rail_animation() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            TestShell(
+                width = 700.dp,
+                initialDestination = ToolboxDestination.Tool("text"),
+            )
+        }
+        composeRule.onNodeWithTag("text-compact-layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("text-input").performScrollTo().performClick().assertIsFocused()
+        val startTop = nodeBounds("text-input").top
+
+        composeRule.onNodeWithTag("toolbox-navigation-toggle").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(110)
+
+        composeRule.onNodeWithTag("text-compact-layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("text-wide-layout").assertDoesNotExist()
+        composeRule.onNodeWithTag("text-input").assertIsFocused()
+        assertEquals(startTop, nodeBounds("text-input").top, 0.5f)
+
+        composeRule.mainClock.advanceTimeBy(110)
+
+        composeRule.onNodeWithTag("text-compact-layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("text-wide-layout").assertDoesNotExist()
+        composeRule.onNodeWithTag("text-input").assertIsFocused()
+        assertEquals(startTop, nodeBounds("text-input").top, 0.5f)
+    }
+
+    @Test
     fun full_registry_renders_a_selected_tool_hidden_from_the_rail() {
         composeRule.setContent {
             val registry = remember { DefaultToolRegistry.create() }
@@ -301,11 +333,15 @@ class ToolboxShellTest {
     }
 
     @androidx.compose.runtime.Composable
-    private fun TestShell(width: Dp) {
+    private fun TestShell(
+        width: Dp,
+        initialDestination: ToolboxDestination = ToolboxDestination.Home,
+    ) {
         val registry = remember { DefaultToolRegistry.create() }
         var state by remember {
             mutableStateOf(
                 ToolboxUiState(
+                    destination = initialDestination,
                     visibleTools = registry.all,
                 ),
             )

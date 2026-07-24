@@ -38,6 +38,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,8 @@ import com.mine.toolbox.ui.theme.SurfaceBorder
 import com.mine.toolbox.ui.theme.TextPrimary
 import com.mine.toolbox.ui.theme.TextSecondary
 import com.mine.toolbox.ui.tool.imageVector
+import com.mine.toolbox.ui.tool.LocalToolContentLayoutMode
+import com.mine.toolbox.ui.tool.ToolContentLayoutMode
 
 private val CollapsedRailWidth = 64.dp
 private val ExpandedRailWidth = 240.dp
@@ -106,7 +109,10 @@ fun ToolboxShell(
     }
 
     @Composable
-    fun MainContent(modifier: Modifier = Modifier) {
+    fun MainContent(
+        modifier: Modifier = Modifier,
+        toolContentLayoutMode: ToolContentLayoutMode = ToolContentLayoutMode.AUTO,
+    ) {
         Box(
             modifier
                 .testTag("toolbox-main-content")
@@ -137,13 +143,24 @@ fun ToolboxShell(
                     },
                 )
 
-                is ToolboxDestination.Tool -> selectedFeature?.content()
+                is ToolboxDestination.Tool -> CompositionLocalProvider(
+                    LocalToolContentLayoutMode provides toolContentLayoutMode,
+                ) {
+                    selectedFeature?.content()
+                }
             }
         }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 600.dp
+        val toolContentLayoutMode = if (
+            compact || maxWidth - ExpandedRailWidth < 600.dp
+        ) {
+            ToolContentLayoutMode.COMPACT
+        } else {
+            ToolContentLayoutMode.WIDE
+        }
         val railWidth by animateDpAsState(
             targetValue = if (state.railExpanded) ExpandedRailWidth else CollapsedRailWidth,
             animationSpec = tween(
@@ -160,7 +177,10 @@ fun ToolboxShell(
                     width = railWidth,
                     onAction = onAction,
                 )
-                MainContent(Modifier.weight(1f).fillMaxHeight())
+                MainContent(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    toolContentLayoutMode = toolContentLayoutMode,
+                )
             }
         } else {
             Box(Modifier.fillMaxSize()) {
@@ -172,7 +192,7 @@ fun ToolboxShell(
                 val scrimVisible =
                     scrimTransition.currentState || scrimTransition.targetState
                 MainContent(
-                    Modifier
+                    modifier = Modifier
                         .fillMaxSize()
                         .padding(start = CollapsedRailWidth)
                         .then(
@@ -182,6 +202,7 @@ fun ToolboxShell(
                                 Modifier
                             },
                         ),
+                    toolContentLayoutMode = toolContentLayoutMode,
                 )
                 scrimTransition.AnimatedVisibility(
                     visible = { expanded -> expanded },

@@ -81,6 +81,8 @@ import com.mine.toolbox.ui.theme.Surface
 import com.mine.toolbox.ui.theme.SurfaceBorder
 import com.mine.toolbox.ui.theme.TextPrimary
 import com.mine.toolbox.ui.theme.TextSecondary
+import com.mine.toolbox.ui.tool.LocalToolContentLayoutMode
+import com.mine.toolbox.ui.tool.ToolContentLayoutMode
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -123,7 +125,11 @@ fun TextToolScreen(
                 .fillMaxSize()
                 .padding(contentPadding),
         ) {
-            val compact = maxWidth < 600.dp
+            val compact = when (LocalToolContentLayoutMode.current) {
+                ToolContentLayoutMode.AUTO -> maxWidth < 600.dp
+                ToolContentLayoutMode.COMPACT -> true
+                ToolContentLayoutMode.WIDE -> false
+            }
             if (compact) {
                 val listState = rememberLazyListState()
                 LaunchedEffect(state.processingState, state.structuredResult, state.output) {

@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -44,6 +46,7 @@ import com.mine.toolbox.feature.text.domain.TextErrorDetail
 import com.mine.toolbox.feature.text.domain.TextOperation
 import com.mine.toolbox.feature.text.domain.RegexSyntaxReason
 import java.util.Base64
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -90,6 +93,31 @@ class TextToolScreenTest {
         ).forEach { (category, firstOperation) ->
             composeRule.onNodeWithTag("text-category-$category").performClick()
             composeRule.onNodeWithText(firstOperation).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun category_tabs_expose_one_selectable_group_and_locale_stable_tags() {
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            composeRule.setContent { TestTextToolScreen() }
+
+            val groupConfig = composeRule.onNodeWithTag("text-category-group")
+                .fetchSemanticsNode().config
+            assertTrue(groupConfig.contains(SemanticsProperties.SelectableGroup))
+
+            TextCategory.entries.forEach { category ->
+                val tag = "text-category-${category.name.lowercase(Locale.ROOT)}"
+                val config = composeRule.onNodeWithTag(tag).fetchSemanticsNode().config
+                assertEquals(Role.Tab, config[SemanticsProperties.Role])
+                assertEquals(
+                    category == TextCategory.ENCODING,
+                    config[SemanticsProperties.Selected],
+                )
+            }
+        } finally {
+            Locale.setDefault(previousLocale)
         }
     }
 
