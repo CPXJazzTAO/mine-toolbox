@@ -4,15 +4,22 @@ import com.google.re2j.Pattern
 import com.google.re2j.PatternSyntaxException
 import java.util.LinkedHashSet
 import java.util.Locale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
-internal fun processText(request: TextRequest): TextResult = when (request.operation) {
-    TextOperation.UPPERCASE -> TextResult.Success(request.input.uppercase(Locale.ROOT))
-    TextOperation.LOWERCASE -> TextResult.Success(request.input.lowercase(Locale.ROOT))
-    TextOperation.CAPITALIZE -> TextResult.Success(request.input.capitalizeFirstCharacter())
-    TextOperation.UNIQUE_LINES -> TextResult.Success(request.input.uniqueLines())
-    TextOperation.SORT_LINES -> TextResult.Success(request.input.sortLines(request.options))
-    TextOperation.REGEX_MATCH -> regexMatches(request.input, request.options)
-    else -> TextResult.Failure(TextError.UNKNOWN)
+internal suspend fun processText(request: TextRequest): TextResult {
+    currentCoroutineContext().ensureActive()
+    val result = when (request.operation) {
+        TextOperation.UPPERCASE -> TextResult.Success(request.input.uppercase(Locale.ROOT))
+        TextOperation.LOWERCASE -> TextResult.Success(request.input.lowercase(Locale.ROOT))
+        TextOperation.CAPITALIZE -> TextResult.Success(request.input.capitalizeFirstCharacter())
+        TextOperation.UNIQUE_LINES -> TextResult.Success(request.input.uniqueLines())
+        TextOperation.SORT_LINES -> TextResult.Success(request.input.sortLines(request.options))
+        TextOperation.REGEX_MATCH -> regexMatches(request.input, request.options)
+        else -> TextResult.Failure(TextError.UNKNOWN)
+    }
+    currentCoroutineContext().ensureActive()
+    return result
 }
 
 private fun String.capitalizeFirstCharacter(): String = replaceFirstChar { character ->
@@ -31,7 +38,8 @@ private fun String.sortLines(options: TextOptions): String {
     return sorted.joinToString("\n")
 }
 
-private fun regexMatches(input: String, options: TextOptions): TextResult {
+private suspend fun regexMatches(input: String, options: TextOptions): TextResult {
+    currentCoroutineContext().ensureActive()
     if (options.regexPattern.utf8LengthExceeds(REGEX_PATTERN_BYTE_LIMIT)) {
         return invalidRegex(RegexSyntaxReason.PATTERN_TOO_LARGE)
     }
@@ -42,6 +50,7 @@ private fun regexMatches(input: String, options: TextOptions): TextResult {
         if (options.ignoreCase) flags = flags or Pattern.CASE_INSENSITIVE
         if (options.multiline) flags = flags or Pattern.MULTILINE
         val pattern = Pattern.compile(options.regexPattern, flags)
+        currentCoroutineContext().ensureActive()
         val matcher = pattern.matcher(input)
         val matches = ArrayList<RegexMatchRecord>(minOf(REGEX_MATCH_LIMIT, 32))
         var remainingOutputBytes = REGEX_OUTPUT_BYTE_LIMIT
@@ -50,6 +59,7 @@ private fun regexMatches(input: String, options: TextOptions): TextResult {
         var truncatedGroups = false
 
         while (matcher.find()) {
+            currentCoroutineContext().ensureActive()
             if (matches.size >= REGEX_MATCH_LIMIT) {
                 truncatedByMatchLimit = true
                 break
@@ -62,6 +72,7 @@ private fun regexMatches(input: String, options: TextOptions): TextResult {
             if (groupCount > REGEX_CAPTURE_GROUP_LIMIT) truncatedGroups = true
             val returnedGroupCount = minOf(groupCount, REGEX_CAPTURE_GROUP_LIMIT)
             for (groupIndex in 1..returnedGroupCount) {
+                currentCoroutineContext().ensureActive()
                 val groupValue = matcher.group(groupIndex)
                 if (groupValue == null) {
                     groups += RegexGroupRecord(
@@ -97,6 +108,7 @@ private fun regexMatches(input: String, options: TextOptions): TextResult {
                 break
             }
         }
+        currentCoroutineContext().ensureActive()
 
         TextResult.Success(
             output = "",

@@ -25,7 +25,7 @@ class HashProcessorsTest {
     private fun assertOutput(operation: TextOperation, input: String, expected: String) {
         assertEquals(
             TextResult.Success(expected),
-            processor.process(TextRequest(operation, input)),
+            processor.processBlocking(TextRequest(operation, input)),
         )
     }
 }

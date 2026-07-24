@@ -1,6 +1,7 @@
 package com.mine.toolbox.feature.text
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.createSavedStateHandle
@@ -16,6 +17,9 @@ fun TextToolRoute() {
         )
     }
     val state by viewModel.uiState.collectAsState()
+    DisposableEffect(viewModel) {
+        onDispose(viewModel::cancelProcessing)
+    }
     TextToolScreen(
         state = state,
         onAction = { action ->

@@ -3,7 +3,9 @@ package com.mine.toolbox
 import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -93,6 +97,41 @@ class ToolboxNavigationTest {
         assertPlaceholderRoute("http", R.string.tool_http)
         assertPlaceholderRoute("qr", R.string.tool_qr)
         assertPlaceholderRoute("memo", R.string.tool_memo)
+    }
+
+    @Test
+    fun text_input_options_and_result_survive_real_activity_recreation() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
+        composeRule.onNodeWithTag("text-category-text").performClick()
+        composeRule.onNodeWithTag("text-operation-sort_lines").performScrollTo().performClick()
+        composeRule.onNodeWithText(targetContext.getString(R.string.text_descending)).performClick()
+        composeRule.onNodeWithText(targetContext.getString(R.string.text_case_sensitive)).performClick()
+        composeRule.onNodeWithTag("text-input").performScrollTo().performTextReplacement("A\nb")
+        composeRule.onNodeWithTag("text-execute").performScrollTo().performClick()
+        composeRule.onNodeWithTag("text-output").assertTextContains("b\nA")
+
+        scenario?.recreate()
+
+        composeRule.onNodeWithTag("text-operation-sort_lines").assertIsSelected()
+        composeRule.onNodeWithText(targetContext.getString(R.string.text_descending)).assertIsOn()
+        composeRule.onNodeWithText(targetContext.getString(R.string.text_case_sensitive)).assertIsOn()
+        composeRule.onNodeWithTag("text-input").assertTextContains("A\nb")
+        composeRule.onNodeWithTag("text-output").assertTextContains("b\nA")
+    }
+
+    @Test
+    fun near_two_mib_input_does_not_overflow_real_activity_saved_state() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
+        val nearLimitInput = "中".repeat(699_000)
+
+        composeRule.onNodeWithTag("text-input").performTextReplacement(nearLimitInput)
+
+        scenario?.recreate()
+
+        composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("text-input").assertTextContains("中".repeat(64), substring = true)
     }
 
     private fun assertTransferPrecedesText() {

@@ -1,5 +1,9 @@
 package com.mine.toolbox.feature.text.domain
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,7 +34,7 @@ class TextProcessorsTest {
         assertOutput(TextOperation.CAPITALIZE, "", "")
         assertOutput(TextOperation.UNIQUE_LINES, "", "")
         assertOutput(TextOperation.SORT_LINES, "", "")
-        val regex = processor.process(
+        val regex = processor.processBlocking(
             TextRequest(TextOperation.REGEX_MATCH, "", TextOptions(regexPattern = ".")),
         ) as TextResult.Success
         assertEquals(RegexTextResult(emptyList()), regex.structured)
@@ -58,7 +62,7 @@ class TextProcessorsTest {
             "abc-12 xyz-34",
             TextOptions(regexPattern = """([a-z]+)-(\d+)"""),
         )
-        val result = processor.process(request) as TextResult.Success
+        val result = processor.processBlocking(request) as TextResult.Success
         val regex = result.structured as RegexTextResult
         assertEquals("", result.output)
         assertEquals(2, regex.matches.size)
@@ -83,7 +87,7 @@ class TextProcessorsTest {
 
     @Test
     fun `regex ignore case option matches original casing`() {
-        val result = processor.process(
+        val result = processor.processBlocking(
             TextRequest(
                 TextOperation.REGEX_MATCH,
                 "AbC",
@@ -100,7 +104,7 @@ class TextProcessorsTest {
 
     @Test
     fun `regex multiline option matches anchors on a middle line`() {
-        val result = processor.process(
+        val result = processor.processBlocking(
             TextRequest(
                 TextOperation.REGEX_MATCH,
                 "zero\nabc\nlast",
@@ -117,7 +121,7 @@ class TextProcessorsTest {
 
     @Test
     fun `regex no match succeeds with zero matches`() {
-        val result = processor.process(
+        val result = processor.processBlocking(
             TextRequest(
                 TextOperation.REGEX_MATCH,
                 "abc",
@@ -137,7 +141,7 @@ class TextProcessorsTest {
                     reason = RegexSyntaxReason.UNCLOSED_CHARACTER_CLASS,
                 ),
             ),
-            processor.process(
+            processor.processBlocking(
                 TextRequest(
                     TextOperation.REGEX_MATCH,
                     "abc",
@@ -150,7 +154,7 @@ class TextProcessorsTest {
     @Test
     fun `regex caps high and zero width match counts with truncation metadata`() {
         listOf("a" to "a".repeat(10_000), "" to "a".repeat(10_000)).forEach { (pattern, input) ->
-            val result = processor.process(
+            val result = processor.processBlocking(
                 TextRequest(
                     TextOperation.REGEX_MATCH,
                     input,
@@ -167,7 +171,7 @@ class TextProcessorsTest {
 
     @Test(timeout = 1_500)
     fun `regex engine terminates adversarial nested repetition in linear time`() {
-        val result = processor.process(
+        val result = processor.processBlocking(
             TextRequest(
                 TextOperation.REGEX_MATCH,
                 "a".repeat(100_000) + "!",
@@ -180,7 +184,7 @@ class TextProcessorsTest {
 
     @Test
     fun `regex caps retained capture bytes and exposes output truncation`() {
-        val result = processor.process(
+        val result = processor.processBlocking(
             TextRequest(
                 TextOperation.REGEX_MATCH,
                 "a".repeat(200_000),
@@ -198,12 +202,33 @@ class TextProcessorsTest {
         assertEquals(REGEX_OUTPUT_BYTE_LIMIT, regex.outputByteLimit)
     }
 
+    @Test
+    fun `cancelled coroutine stops before regex work and is not mapped to unknown`() = runTest {
+        val cancelled = Job().apply { cancel() }
+        var thrown: Throwable? = null
+        try {
+            withContext(cancelled) {
+                processor.process(
+                    TextRequest(
+                        TextOperation.REGEX_MATCH,
+                        "a".repeat(100_000),
+                        TextOptions(regexPattern = "(a+)+$"),
+                    ),
+                )
+            }
+        } catch (error: Throwable) {
+            thrown = error
+        }
+
+        assertTrue(thrown is CancellationException)
+    }
+
     private fun assertOutput(
         operation: TextOperation,
         input: String,
         expected: String,
         options: TextOptions = TextOptions(),
     ) {
-        assertEquals(TextResult.Success(expected), processor.process(TextRequest(operation, input, options)))
+        assertEquals(TextResult.Success(expected), processor.processBlocking(TextRequest(operation, input, options)))
     }
 }

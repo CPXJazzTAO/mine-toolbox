@@ -18,6 +18,7 @@ data class TextToolUiState(
     val output: String = "",
     val metadata: Map<String, String> = emptyMap(),
     val structuredResult: StructuredTextResult? = null,
+    val hasResult: Boolean = false,
     val error: TextError? = null,
     val errorDetail: TextErrorDetail? = null,
 )

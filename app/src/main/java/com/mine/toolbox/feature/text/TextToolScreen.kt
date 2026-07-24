@@ -584,7 +584,8 @@ private fun ResultPane(
     modifier: Modifier = Modifier,
 ) {
     val metadata = localizedMetadata(state, renderedOutput)
-    val hasResult = state.processingState == ProcessingState.SUCCESS ||
+    val hasResult = state.hasResult ||
+        state.processingState == ProcessingState.SUCCESS ||
         state.structuredResult != null ||
         state.output.isNotEmpty() ||
         state.metadata.isNotEmpty()

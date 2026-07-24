@@ -10,6 +10,7 @@ import com.mine.toolbox.feature.text.domain.TextOptions
 import com.mine.toolbox.feature.text.domain.TextProcessor
 import com.mine.toolbox.feature.text.domain.TextRequest
 import com.mine.toolbox.feature.text.domain.TextResult
+import com.mine.toolbox.feature.text.domain.utf8LengthExceeds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -51,23 +52,23 @@ class TextToolViewModel(
     }
 
     fun updateInput(input: String) {
+        invalidateActiveRequest()
         updateState { state ->
             state.copy(input = input, error = null, errorDetail = null)
         }
     }
 
     fun updateOptions(options: TextOptions) {
-        mutableUiState.value = mutableUiState.value.copy(
-            options = options,
-            error = null,
-            errorDetail = null,
-        )
+        invalidateActiveRequest()
+        updateState { state ->
+            state.copy(options = options, error = null, errorDetail = null)
+        }
     }
 
     fun execute() {
         invalidateActiveRequest()
         val state = mutableUiState.value
-        if (state.input.toByteArray(Charsets.UTF_8).size > MAX_INPUT_BYTES) {
+        if (state.input.utf8LengthExceeds(MAX_INPUT_BYTES)) {
             updateState {
                 it.copy(
                     processingState = ProcessingState.ERROR,
@@ -83,21 +84,19 @@ class TextToolViewModel(
         updateState {
             it.copy(
                 processingState = ProcessingState.PROCESSING,
-                metadata = emptyMap(),
                 error = null,
                 errorDetail = null,
             )
         }
         processingJob = viewModelScope.launch {
             val result = try {
-                withContext(processingDispatcher) { processor.process(request) }
+                withContext(processingDispatcher) { processTextSafely(processor, request) }
             } catch (error: CancellationException) {
                 return@launch
-            } catch (_: Exception) {
-                TextResult.Failure(TextError.UNKNOWN)
             }
 
             if (requestToken != activeRequestToken) return@launch
+            processingJob = null
             when (result) {
                 is TextResult.Success -> updateState {
                     it.copy(
@@ -105,6 +104,7 @@ class TextToolViewModel(
                         output = result.output,
                         metadata = result.metadata,
                         structuredResult = result.structured,
+                        hasResult = true,
                         error = null,
                         errorDetail = null,
                     )
@@ -113,7 +113,6 @@ class TextToolViewModel(
                 is TextResult.Failure -> updateState {
                     it.copy(
                         processingState = ProcessingState.ERROR,
-                        metadata = emptyMap(),
                         error = result.error,
                         errorDetail = result.detail,
                     )
@@ -122,21 +121,29 @@ class TextToolViewModel(
         }
     }
 
+    fun cancelProcessing() {
+        invalidateActiveRequest()
+    }
+
     fun useResultAsInput(renderedOutput: String = mutableUiState.value.output) {
+        invalidateActiveRequest()
         updateState { it.copy(input = renderedOutput, error = null, errorDetail = null) }
     }
 
     fun clearInput() {
+        invalidateActiveRequest()
         updateState { it.copy(input = "", error = null, errorDetail = null) }
     }
 
     fun clearResult() {
+        invalidateActiveRequest()
         updateState {
             it.copy(
                 processingState = ProcessingState.IDLE,
                 output = "",
                 metadata = emptyMap(),
                 structuredResult = null,
+                hasResult = false,
                 error = null,
                 errorDetail = null,
             )
@@ -147,21 +154,44 @@ class TextToolViewModel(
         activeRequestToken += 1
         processingJob?.cancel()
         processingJob = null
+        if (mutableUiState.value.processingState == ProcessingState.PROCESSING) {
+            updateState { state ->
+                state.copy(
+                    processingState = if (state.hasResult) {
+                        ProcessingState.SUCCESS
+                    } else {
+                        ProcessingState.IDLE
+                    },
+                    error = null,
+                    errorDetail = null,
+                )
+            }
+        }
     }
 
     private fun restoredState(): TextToolUiState {
-        val savedOperation = savedStateHandle.get<String>(OPERATION_KEY)
-            ?.let { name -> runCatching { TextOperation.valueOf(name) }.getOrNull() }
-            ?: TextOperation.BASE64_ENCODE
-        val savedCategory = savedStateHandle.get<String>(CATEGORY_KEY)
-            ?.let { name -> runCatching { TextCategory.valueOf(name) }.getOrNull() }
-            ?.takeIf { it == savedOperation.category }
-            ?: savedOperation.category
+        val snapshot = savedStateHandle.get<Array<String>>(SNAPSHOT_KEY) ?: return TextToolUiState()
+        if (snapshot.size != SNAPSHOT_FIELD_COUNT || snapshot[0] != SNAPSHOT_VERSION) {
+            return TextToolUiState()
+        }
+        val operation = TextOperation.entries.firstOrNull { it.id == snapshot[1] }
+            ?: return TextToolUiState()
+        val ignoreCase = snapshot[3].toBooleanStrictOrNull() ?: return TextToolUiState()
+        val multiline = snapshot[4].toBooleanStrictOrNull() ?: return TextToolUiState()
+        val descending = snapshot[5].toBooleanStrictOrNull() ?: return TextToolUiState()
+        val caseSensitive = snapshot[6].toBooleanStrictOrNull() ?: return TextToolUiState()
         return TextToolUiState(
-            category = savedCategory,
-            operation = savedOperation,
-            input = savedStateHandle[INPUT_KEY] ?: "",
-            output = savedStateHandle[OUTPUT_KEY] ?: "",
+            category = operation.category,
+            operation = operation,
+            input = snapshot[2],
+            options = TextOptions(
+                ignoreCase = ignoreCase,
+                multiline = multiline,
+                descending = descending,
+                caseSensitive = caseSensitive,
+                timezoneId = snapshot[7].ifEmpty { null },
+                regexPattern = snapshot[8],
+            ),
         )
     }
 
@@ -170,22 +200,42 @@ class TextToolViewModel(
     }
 
     private fun persistState(state: TextToolUiState) {
-        savedStateHandle[CATEGORY_KEY] = state.category.name
-        savedStateHandle[OPERATION_KEY] = state.operation.name
-        savedStateHandle[INPUT_KEY] = state.input
-        if (state.output.toByteArray(Charsets.UTF_8).size <= MAX_SAVED_OUTPUT_BYTES) {
-            savedStateHandle[OUTPUT_KEY] = state.output
-        } else {
-            savedStateHandle.remove<String>(OUTPUT_KEY)
-        }
+        val persistedInput = state.input.takeUnless {
+            it.utf8LengthExceeds(MAX_SAVED_INPUT_BYTES)
+        }.orEmpty()
+        val persistedTimezone = state.options.timezoneId
+            ?.takeUnless { it.utf8LengthExceeds(MAX_SAVED_TIMEZONE_BYTES) }
+            .orEmpty()
+        val persistedPattern = state.options.regexPattern.takeUnless {
+            it.utf8LengthExceeds(MAX_SAVED_PATTERN_BYTES)
+        }.orEmpty()
+        savedStateHandle[SNAPSHOT_KEY] = arrayOf(
+            SNAPSHOT_VERSION,
+            state.operation.id,
+            persistedInput,
+            state.options.ignoreCase.toString(),
+            state.options.multiline.toString(),
+            state.options.descending.toString(),
+            state.options.caseSensitive.toString(),
+            persistedTimezone,
+            persistedPattern,
+        )
+        LEGACY_KEYS.forEach { key -> savedStateHandle.remove<Any?>(key) }
     }
 
     private companion object {
         const val MAX_INPUT_BYTES = 2 * 1024 * 1024
-        const val MAX_SAVED_OUTPUT_BYTES = 64 * 1024
-        const val CATEGORY_KEY = "text_tool.category"
-        const val OPERATION_KEY = "text_tool.operation"
-        const val INPUT_KEY = "text_tool.input"
-        const val OUTPUT_KEY = "text_tool.output"
+        const val MAX_SAVED_INPUT_BYTES = 32 * 1024
+        const val MAX_SAVED_PATTERN_BYTES = 16 * 1024
+        const val MAX_SAVED_TIMEZONE_BYTES = 256
+        const val SNAPSHOT_KEY = "text_tool.snapshot.v1"
+        const val SNAPSHOT_VERSION = "1"
+        const val SNAPSHOT_FIELD_COUNT = 9
+        val LEGACY_KEYS = listOf(
+            "text_tool.category",
+            "text_tool.operation",
+            "text_tool.input",
+            "text_tool.output",
+        )
     }
 }

@@ -7,42 +7,52 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class DefaultTextProcessor : TextProcessor {
-    override fun process(request: TextRequest): TextResult = try {
-        when (request.operation) {
-            TextOperation.BASE64_ENCODE -> success(Base64.getEncoder().encodeToString(request.input.utf8Bytes()))
-            TextOperation.BASE64_DECODE -> success(request.input.decodeBase64())
-            TextOperation.URL_ENCODE -> success(request.input.encodeUrlComponent())
-            TextOperation.URL_DECODE -> success(request.input.decodeUrlComponent())
-            TextOperation.HEX_ENCODE -> success(request.input.utf8Bytes().toLowercaseHex())
-            TextOperation.HEX_DECODE -> success(request.input.decodeHex().decodeUtf8Strict())
-            TextOperation.HTML_ESCAPE -> success(request.input.escapeHtml())
-            TextOperation.HTML_UNESCAPE -> success(request.input.unescapeHtml())
-            TextOperation.UNICODE_ESCAPE -> success(request.input.escapeUnicode())
-            TextOperation.UNICODE_UNESCAPE -> success(request.input.unescapeUnicode())
-            TextOperation.MD5 -> success(request.input.hash("MD5"))
-            TextOperation.SHA1 -> success(request.input.hash("SHA-1"))
-            TextOperation.SHA256 -> success(request.input.hash("SHA-256"))
-            TextOperation.SHA512 -> success(request.input.hash("SHA-512"))
-            TextOperation.JSON_PRETTY,
-            TextOperation.JSON_MINIFY,
-            TextOperation.JWT_DECODE,
-            TextOperation.TIMESTAMP_TO_DATE,
-            TextOperation.DATE_TO_TIMESTAMP,
-            -> processStructured(request)
-            TextOperation.UPPERCASE,
-            TextOperation.LOWERCASE,
-            TextOperation.CAPITALIZE,
-            TextOperation.UNIQUE_LINES,
-            TextOperation.SORT_LINES,
-            TextOperation.REGEX_MATCH,
-            -> processText(request)
+    override suspend fun process(request: TextRequest): TextResult {
+        return try {
+            currentCoroutineContext().ensureActive()
+            val result = when (request.operation) {
+                TextOperation.BASE64_ENCODE -> success(Base64.getEncoder().encodeToString(request.input.utf8Bytes()))
+                TextOperation.BASE64_DECODE -> success(request.input.decodeBase64())
+                TextOperation.URL_ENCODE -> success(request.input.encodeUrlComponent())
+                TextOperation.URL_DECODE -> success(request.input.decodeUrlComponent())
+                TextOperation.HEX_ENCODE -> success(request.input.utf8Bytes().toLowercaseHex())
+                TextOperation.HEX_DECODE -> success(request.input.decodeHex().decodeUtf8Strict())
+                TextOperation.HTML_ESCAPE -> success(request.input.escapeHtml())
+                TextOperation.HTML_UNESCAPE -> success(request.input.unescapeHtml())
+                TextOperation.UNICODE_ESCAPE -> success(request.input.escapeUnicode())
+                TextOperation.UNICODE_UNESCAPE -> success(request.input.unescapeUnicode())
+                TextOperation.MD5 -> success(request.input.hash("MD5"))
+                TextOperation.SHA1 -> success(request.input.hash("SHA-1"))
+                TextOperation.SHA256 -> success(request.input.hash("SHA-256"))
+                TextOperation.SHA512 -> success(request.input.hash("SHA-512"))
+                TextOperation.JSON_PRETTY,
+                TextOperation.JSON_MINIFY,
+                TextOperation.JWT_DECODE,
+                TextOperation.TIMESTAMP_TO_DATE,
+                TextOperation.DATE_TO_TIMESTAMP,
+                -> processStructured(request)
+                TextOperation.UPPERCASE,
+                TextOperation.LOWERCASE,
+                TextOperation.CAPITALIZE,
+                TextOperation.UNIQUE_LINES,
+                TextOperation.SORT_LINES,
+                TextOperation.REGEX_MATCH,
+                -> processText(request)
+            }
+            currentCoroutineContext().ensureActive()
+            result
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: IllegalArgumentException) {
+            TextResult.Failure(errorFor(request.operation))
+        } catch (_: Exception) {
+            TextResult.Failure(TextError.UNKNOWN)
         }
-    } catch (_: IllegalArgumentException) {
-        TextResult.Failure(errorFor(request.operation))
-    } catch (_: Exception) {
-        TextResult.Failure(TextError.UNKNOWN)
     }
 }
 
