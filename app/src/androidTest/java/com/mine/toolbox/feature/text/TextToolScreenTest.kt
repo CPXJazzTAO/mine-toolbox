@@ -91,6 +91,27 @@ class TextToolScreenTest {
     }
 
     @Test
+    fun compact_sidebar_width_keeps_category_labels_on_one_line() {
+        composeRule.setContent {
+            Box(Modifier.requiredSize(326.dp, 700.dp)) {
+                TestTextToolScreen()
+            }
+        }
+
+        val maximumSingleLineHeight = with(composeRule.density) { 24.dp.toPx() }
+        listOf("编解码", "哈希", "结构化", "文本").forEach { label ->
+            val labelHeight = composeRule.onNodeWithText(label, useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .height
+            assertTrue(
+                "$label wrapped: height=$labelHeight, maximum=$maximumSingleLineHeight",
+                labelHeight <= maximumSingleLineHeight,
+            )
+        }
+    }
+
+    @Test
     fun compact_layout_remains_scrollable_at_two_hundred_percent_font_scale() {
         composeRule.setContent {
             val density = LocalDensity.current
