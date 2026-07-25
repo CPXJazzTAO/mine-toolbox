@@ -44,7 +44,7 @@ private suspend fun regexMatches(input: String, options: TextOptions): TextResul
         return invalidRegex(RegexSyntaxReason.PATTERN_TOO_LARGE)
     }
     diagnoseStructuralRegexError(options.regexPattern)?.let { return TextResult.Failure(TextError.INVALID_REGEX, it) }
-    if (exceedsRegexProgramBudget(options.regexPattern)) {
+    if (exceedsRegexProgramBudget(options.regexPattern, options.ignoreCase)) {
         return invalidRegex(RegexSyntaxReason.PATTERN_TOO_COMPLEX)
     }
 
@@ -211,34 +211,128 @@ private fun diagnoseStructuralRegexError(pattern: String): TextErrorDetail.Regex
     }
 }
 
-private fun exceedsRegexProgramBudget(pattern: String): Boolean {
-    val parentFrames = ArrayDeque<RegexComplexityFrame>()
-    var frame = RegexComplexityFrame()
+internal fun exceedsRegexProgramBudget(
+    pattern: String,
+    defaultCaseInsensitive: Boolean = false,
+): Boolean {
+    val estimate = estimateRegexProgram(pattern, defaultCaseInsensitive)
+    return estimate.instructions > REGEX_PROGRAM_SIZE_LIMIT ||
+        (estimate.nullable && estimate.instructions > REGEX_NULLABLE_PROGRAM_SIZE_LIMIT)
+}
+
+internal fun estimateRegexProgramSize(
+    pattern: String,
+    defaultCaseInsensitive: Boolean = false,
+): Int = estimateRegexProgram(pattern, defaultCaseInsensitive).instructions
+
+private data class RegexProgramEstimate(
+    val instructions: Int,
+    val nullable: Boolean,
+)
+
+private fun estimateRegexProgram(
+    pattern: String,
+    defaultCaseInsensitive: Boolean,
+): RegexProgramEstimate {
+    val parentFrames = ArrayDeque<RegexGroupContext>()
+    var frame = RegexComplexityFrame(defaultCaseInsensitive = defaultCaseInsensitive)
+    var pendingUnaryQuantifier: Char? = null
+    var pendingCountedRepetition: CountedRepetition? = null
     var index = 0
     while (index < pattern.length) {
+        if (pendingUnaryQuantifier != null || pendingCountedRepetition != null) {
+            val hasExplicitLazySuffix = pattern[index] == '?'
+            val nonGreedy = frame.defaultNonGreedy xor hasExplicitLazySuffix
+            pendingUnaryQuantifier?.let { frame.applyUnaryQuantifier(it, nonGreedy) }
+            pendingCountedRepetition?.let { frame.repeatLastAtom(it, nonGreedy) }
+            pendingUnaryQuantifier = null
+            pendingCountedRepetition = null
+            if (hasExplicitLazySuffix) {
+                index += 1
+                continue
+            }
+        }
         when (val character = pattern[index]) {
             '\\' -> {
                 val escaped = pattern.getOrNull(index + 1)
                 if (escaped == 'Q') {
                     val quotedEnd = pattern.indexOf("\\E", startIndex = index + 2)
-                    val endExclusive = if (quotedEnd >= 0) quotedEnd + 2 else pattern.length
-                    frame.addAtom((endExclusive - index).coerceAtLeast(1))
-                    index = endExclusive
+                    val contentEnd = if (quotedEnd >= 0) quotedEnd else pattern.length
+                    var quotedIndex = index + 2
+                    while (quotedIndex < contentEnd) {
+                        val codePoint = pattern.codePointAt(quotedIndex)
+                        val codePointLength = Character.charCount(codePoint)
+                        frame.addRune(
+                            pattern.substring(quotedIndex, quotedIndex + codePointLength),
+                        )
+                        quotedIndex += Character.charCount(codePoint)
+                    }
+                    index = if (quotedEnd >= 0) quotedEnd + 2 else pattern.length
                 } else if (
                     escaped != null &&
                     escaped in "pPx" &&
                     pattern.getOrNull(index + 2) == '{'
                 ) {
                     val propertyEnd = pattern.indexOf('}', startIndex = index + 3)
-                    frame.addAtom(1)
-                    index = if (propertyEnd >= 0) propertyEnd + 1 else pattern.length
+                    val endExclusive = if (propertyEnd >= 0) propertyEnd + 1 else pattern.length
+                    frame.addRune(pattern.substring(index, endExclusive))
+                    index = endExclusive
+                } else if (
+                    escaped == 'x' &&
+                    pattern.getOrNull(index + 2)?.isHexDigit() == true &&
+                    pattern.getOrNull(index + 3)?.isHexDigit() == true
+                ) {
+                    frame.addRune(pattern.substring(index, index + 4))
+                    index += 4
+                } else if (
+                    escaped == 'u' &&
+                    (index + 2 until index + 6).all {
+                        pattern.getOrNull(it)?.isHexDigit() == true
+                    }
+                ) {
+                    frame.addRune(pattern.substring(index, index + 6))
+                    index += 6
+                } else if (escaped != null && escaped in '0'..'7') {
+                    var octalEnd = index + 1
+                    while (
+                        octalEnd < pattern.length &&
+                        octalEnd < index + 4 &&
+                        pattern[octalEnd] in '0'..'7'
+                    ) {
+                        octalEnd += 1
+                    }
+                    frame.addRune(pattern.substring(index, octalEnd))
+                    index = octalEnd
+                } else if (
+                    escaped != null &&
+                    escaped in "pP" &&
+                    pattern.getOrNull(index + 2)?.isLetter() == true
+                ) {
+                    frame.addRune(pattern.substring(index, index + 3))
+                    index += 3
                 } else {
-                    frame.addAtom(1)
+                    frame.addAtom(
+                        if (escaped != null && escaped in REGEX_EMPTY_WIDTH_ESCAPES) {
+                            RegexAtomCost(
+                                instructions = 1,
+                                nullable = true,
+                            )
+                        } else {
+                            RegexAtomCost.rune(
+                                literalToken = pattern.substring(
+                                    index,
+                                    (index + 2).coerceAtMost(pattern.length),
+                                ),
+                                caseInsensitive = frame.defaultCaseInsensitive,
+                            )
+                        },
+                    )
                     index += if (escaped == null) 1 else 2
                 }
             }
 
             '[' -> {
+                val classStart = index
                 index += 1
                 var escaped = false
                 while (index < pattern.length) {
@@ -252,54 +346,229 @@ private fun exceedsRegexProgramBudget(pattern: String): Boolean {
                         break
                     }
                 }
-                frame.addAtom(1)
+                frame.addRune(pattern.substring(classStart, index))
             }
 
             '(' -> {
-                parentFrames.addLast(frame)
-                frame = RegexComplexityFrame()
-                index += 1
+                val opening = parseRegexGroupOpening(pattern, index)
+                if (opening.directiveEndExclusive != null) {
+                    opening.ungreedySetting?.let { frame.defaultNonGreedy = it }
+                    opening.caseInsensitiveSetting?.let { frame.defaultCaseInsensitive = it }
+                    opening.dotAllSetting?.let { frame.defaultDotAll = it }
+                    index = opening.directiveEndExclusive
+                    continue
+                }
+                val childDefaultNonGreedy =
+                    opening.ungreedySetting ?: frame.defaultNonGreedy
+                val childDefaultCaseInsensitive =
+                    opening.caseInsensitiveSetting ?: frame.defaultCaseInsensitive
+                val childDefaultDotAll = opening.dotAllSetting ?: frame.defaultDotAll
+                parentFrames.addLast(
+                    RegexGroupContext(
+                        parentFrame = frame,
+                        captureInstructions = opening.captureInstructions,
+                        preservesAtomKind = opening.preservesAtomKind,
+                    ),
+                )
+                frame = RegexComplexityFrame(
+                    defaultNonGreedy = childDefaultNonGreedy,
+                    defaultCaseInsensitive = childDefaultCaseInsensitive,
+                    defaultDotAll = childDefaultDotAll,
+                )
+                index = opening.contentStart
             }
 
             ')' -> {
-                val groupCost = boundedRegexCostAdd(frame.total, 2)
-                frame = parentFrames.removeLast()
-                frame.addAtom(groupCost)
+                val group = parentFrames.removeLast()
+                var groupAtom = frame.expression()
+                if (group.captureInstructions > 0 || !group.preservesAtomKind) {
+                    groupAtom = groupAtom.copy(
+                        instructions = boundedRegexCostAdd(
+                            groupAtom.instructions,
+                            group.captureInstructions,
+                        ),
+                        kind = RegexAtomKind.OTHER,
+                        literalTokens = null,
+                        runeMergeKey = null,
+                    )
+                }
+                frame = group.parentFrame
+                frame.addAtom(groupAtom)
                 index += 1
             }
 
             '{' -> {
                 val repetition = parseCountedRepetition(pattern, index)
-                if (repetition != null && frame.lastAtom > 0) {
-                    frame.repeatLastAtom(repetition.maximumCopies)
+                if (repetition != null && frame.hasLastAtom) {
+                    pendingCountedRepetition = repetition
                     index = repetition.endExclusive
                 } else {
-                    frame.addAtom(1)
+                    frame.addRune("{")
                     index += 1
                 }
             }
 
             '*', '+', '?' -> {
-                if (frame.lastAtom > 0) {
-                    frame.repeatLastAtom(2)
+                if (frame.hasLastAtom) {
+                    pendingUnaryQuantifier = character
                 } else {
-                    frame.addAtom(1)
+                    frame.addRune(character.toString())
                 }
                 index += 1
             }
 
-            else -> {
-                frame.addAtom(if (character == '|') 2 else 1)
+            '|' -> {
+                frame.startAlternative()
                 index += 1
             }
+
+            else -> {
+                if (character == '^' || character == '$') {
+                    frame.addAtom(
+                        RegexAtomCost(instructions = 1, nullable = true)
+                    )
+                    index += 1
+                } else {
+                    val codePoint = pattern.codePointAt(index)
+                    val codePointLength = Character.charCount(codePoint)
+                    frame.addRune(
+                        pattern.substring(index, index + codePointLength),
+                        mergeKey = if (character == '.') {
+                            "dot:${if (frame.defaultDotAll) "all" else "line"}"
+                        } else {
+                            "literal:${if (frame.defaultCaseInsensitive) "i" else "s"}"
+                        },
+                    )
+                    index += codePointLength
+                }
+            }
         }
-        if (frame.total > REGEX_PROGRAM_SIZE_LIMIT) return true
     }
-    return frame.total > REGEX_PROGRAM_SIZE_LIMIT
+    pendingUnaryQuantifier?.let {
+        frame.applyUnaryQuantifier(it, nonGreedy = frame.defaultNonGreedy)
+    }
+    pendingCountedRepetition?.let {
+        frame.repeatLastAtom(it, nonGreedy = frame.defaultNonGreedy)
+    }
+    val expression = frame.expression()
+    val programCost = boundedRegexCostAdd(
+        expression.instructions,
+        REGEX_PROGRAM_FIXED_INSTRUCTIONS,
+    )
+    return RegexProgramEstimate(
+        instructions = programCost,
+        nullable = expression.nullable,
+    )
+}
+
+private data class RegexGroupContext(
+    val parentFrame: RegexComplexityFrame,
+    val captureInstructions: Int,
+    val preservesAtomKind: Boolean,
+)
+
+private data class RegexGroupOpening(
+    val captureInstructions: Int,
+    val contentStart: Int,
+    val directiveEndExclusive: Int? = null,
+    val preservesAtomKind: Boolean = captureInstructions == 0,
+    val ungreedySetting: Boolean? = null,
+    val caseInsensitiveSetting: Boolean? = null,
+    val dotAllSetting: Boolean? = null,
+)
+
+private fun parseRegexGroupOpening(pattern: String, startIndex: Int): RegexGroupOpening {
+    if (pattern.getOrNull(startIndex + 1) != '?') {
+        return RegexGroupOpening(captureInstructions = 2, contentStart = startIndex + 1)
+    }
+    if (pattern.getOrNull(startIndex + 2) == ':') {
+        return RegexGroupOpening(captureInstructions = 0, contentStart = startIndex + 3)
+    }
+    if (pattern.startsWith("?P<", startIndex = startIndex + 1)) {
+        val nameEnd = pattern.indexOf('>', startIndex = startIndex + 4)
+        if (nameEnd >= 0) {
+            return RegexGroupOpening(captureInstructions = 2, contentStart = nameEnd + 1)
+        }
+    }
+
+    var flagIndex = startIndex + 2
+    var sawFlag = false
+    while (pattern.getOrNull(flagIndex)?.let { it in REGEX_INLINE_FLAG_CHARACTERS } == true) {
+        sawFlag = true
+        flagIndex += 1
+    }
+    val ungreedySetting = if (sawFlag) {
+        parseInlineFlagSetting(
+            flags = pattern.substring(startIndex + 2, flagIndex),
+            target = 'U',
+        )
+    } else {
+        null
+    }
+    val caseInsensitiveSetting = if (sawFlag) {
+        parseInlineFlagSetting(
+            flags = pattern.substring(startIndex + 2, flagIndex),
+            target = 'i',
+        )
+    } else {
+        null
+    }
+    val dotAllSetting = if (sawFlag) {
+        parseInlineFlagSetting(
+            flags = pattern.substring(startIndex + 2, flagIndex),
+            target = 's',
+        )
+    } else {
+        null
+    }
+    if (sawFlag && pattern.getOrNull(flagIndex) == ':') {
+        return RegexGroupOpening(
+            captureInstructions = 0,
+            contentStart = flagIndex + 1,
+            preservesAtomKind = false,
+            ungreedySetting = ungreedySetting,
+            caseInsensitiveSetting = caseInsensitiveSetting,
+            dotAllSetting = dotAllSetting,
+        )
+    }
+    if (sawFlag && pattern.getOrNull(flagIndex) == ')') {
+        return RegexGroupOpening(
+            captureInstructions = 0,
+            contentStart = flagIndex + 1,
+            directiveEndExclusive = flagIndex + 1,
+            ungreedySetting = ungreedySetting,
+            caseInsensitiveSetting = caseInsensitiveSetting,
+            dotAllSetting = dotAllSetting,
+        )
+    }
+
+    // Unsupported (?...) constructs are rejected by RE2/J. Keep scanning their
+    // contents conservatively; they never reach counted-repeat simplification.
+    return RegexGroupOpening(
+        captureInstructions = 2,
+        contentStart = startIndex + 1,
+        preservesAtomKind = false,
+    )
+}
+
+private const val REGEX_EMPTY_WIDTH_ESCAPES = "AbBzZ"
+private const val REGEX_INLINE_FLAG_CHARACTERS = "imsU-"
+
+private fun parseInlineFlagSetting(flags: String, target: Char): Boolean? {
+    var clearing = false
+    var setting: Boolean? = null
+    flags.forEach { flag ->
+        when (flag) {
+            '-' -> clearing = true
+            target -> setting = !clearing
+        }
+    }
+    return setting
 }
 
 private data class CountedRepetition(
-    val maximumCopies: Int,
+    val minimumCopies: Int,
+    val maximumCopies: Int?,
     val endExclusive: Int,
 )
 
@@ -316,32 +585,309 @@ private fun parseCountedRepetition(
     val maximum = when {
         comma < 0 -> minimum
         comma != body.lastIndex -> body.substring(comma + 1).toIntOrNull() ?: return null
-        else -> if (minimum == Int.MAX_VALUE) Int.MAX_VALUE else minimum + 1
+        else -> null
     }
     return CountedRepetition(
-        maximumCopies = maximum.coerceAtLeast(1),
+        minimumCopies = minimum,
+        maximumCopies = maximum,
         endExclusive = endIndex + 1,
     )
 }
 
-private class RegexComplexityFrame {
-    var total: Int = 0
-        private set
-    var lastAtom: Int = 0
-        private set
+private enum class RegexAtomKind { EMPTY, RUNE, STAR, PLUS, QUEST, OTHER }
 
-    fun addAtom(cost: Int) {
-        val boundedCost = cost.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1)
-        total = boundedRegexCostAdd(total, boundedCost)
-        lastAtom = boundedCost
-    }
+private data class RegexAtomCost(
+    val instructions: Int,
+    val nullable: Boolean,
+    val kind: RegexAtomKind = RegexAtomKind.OTHER,
+    val nonGreedy: Boolean = false,
+    val literalTokens: List<String>? = null,
+    val runeMergeKey: String? = null,
+) {
+    companion object {
+        fun empty() = RegexAtomCost(
+            instructions = 1,
+            nullable = true,
+            kind = RegexAtomKind.EMPTY,
+        )
 
-    fun repeatLastAtom(copies: Int) {
-        val repeatedCost = boundedRegexCostMultiply(lastAtom, copies)
-        total = boundedRegexCostAdd(total - lastAtom, repeatedCost)
-        lastAtom = repeatedCost
+        fun rune(
+            literalToken: String? = null,
+            caseInsensitive: Boolean = false,
+            mergeKey: String = "literal:${if (caseInsensitive) "i" else "s"}",
+        ) = RegexAtomCost(
+            instructions = 1,
+            nullable = false,
+            kind = RegexAtomKind.RUNE,
+            literalTokens = literalToken?.let {
+                listOf("$mergeKey:$it")
+            },
+            runeMergeKey = mergeKey,
+        )
     }
 }
+
+private class RegexComplexityFrame(
+    var defaultNonGreedy: Boolean = false,
+    var defaultCaseInsensitive: Boolean = false,
+    var defaultDotAll: Boolean = false,
+) {
+    private val atoms = ArrayList<RegexAtomCost>()
+    private val completedAlternatives = ArrayList<RegexAtomCost>()
+
+    val hasLastAtom: Boolean
+        get() = atoms.isNotEmpty()
+
+    fun addAtom(atom: RegexAtomCost) {
+        atoms += atom.copy(
+            instructions = atom.instructions.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
+        )
+    }
+
+    fun addRune(
+        literalToken: String? = null,
+        mergeKey: String = "literal:${if (defaultCaseInsensitive) "i" else "s"}",
+    ) {
+        addAtom(
+            RegexAtomCost.rune(
+                literalToken = literalToken,
+                caseInsensitive = defaultCaseInsensitive,
+                mergeKey = mergeKey,
+            ),
+        )
+    }
+
+    fun startAlternative() {
+        completedAlternatives += sequence()
+        atoms.clear()
+    }
+
+    fun expression(): RegexAtomCost {
+        val current = sequence()
+        if (completedAlternatives.isEmpty()) return current
+        val branches = completedAlternatives + current
+        if (
+            branches.all { it.kind == RegexAtomKind.RUNE } &&
+            branches.map { it.runeMergeKey }.distinct().size == 1
+        ) {
+            return RegexAtomCost.rune(
+                mergeKey = branches.first().runeMergeKey.orEmpty(),
+            )
+        }
+        val literalSequences = branches.map { it.literalTokens }
+        val literalCost = if (literalSequences.all { it != null }) {
+            estimateLiteralAlternationCost(literalSequences.filterNotNull())
+        } else {
+            null
+        }
+        return RegexAtomCost(
+            instructions = literalCost ?: boundedRegexCostAdd(
+                branches.fold(0) { total, branch ->
+                    boundedRegexCostAdd(total, branch.instructions)
+                },
+                branches.size - 1,
+            ),
+            nullable = branches.any { it.nullable },
+        )
+    }
+
+    fun applyUnaryQuantifier(quantifier: Char, nonGreedy: Boolean) {
+        val atom = atoms.last()
+        val quantifiedKind = when (quantifier) {
+            '*' -> RegexAtomKind.STAR
+            '+' -> RegexAtomKind.PLUS
+            else -> RegexAtomKind.QUEST
+        }
+        val quantified = if (
+            atom.kind == RegexAtomKind.EMPTY ||
+            (atom.kind == quantifiedKind && atom.nonGreedy == nonGreedy)
+        ) {
+            atom
+        } else {
+            when (quantifier) {
+                '*' -> RegexAtomCost(
+                    instructions = boundedRegexCostAdd(
+                        atom.instructions,
+                        if (atom.nullable) 2 else 1,
+                    ),
+                    nullable = true,
+                    kind = RegexAtomKind.STAR,
+                    nonGreedy = nonGreedy,
+                )
+
+                '+' -> RegexAtomCost(
+                    instructions = boundedRegexCostAdd(atom.instructions, 1),
+                    nullable = atom.nullable,
+                    kind = RegexAtomKind.PLUS,
+                    nonGreedy = nonGreedy,
+                )
+
+                else -> RegexAtomCost(
+                    instructions = boundedRegexCostAdd(atom.instructions, 1),
+                    nullable = true,
+                    kind = RegexAtomKind.QUEST,
+                    nonGreedy = nonGreedy,
+                )
+            }
+        }
+        replaceLastAtom(quantified)
+    }
+
+    fun repeatLastAtom(repetition: CountedRepetition, nonGreedy: Boolean) {
+        val atom = atoms.last()
+        val minimum = repetition.minimumCopies.coerceAtLeast(0)
+        val maximum = repetition.maximumCopies
+        val repeated = when {
+            maximum == null -> repeatOpen(atom, minimum, nonGreedy)
+            maximum < minimum -> RegexAtomCost.empty()
+            maximum == 0 -> RegexAtomCost.empty()
+            maximum == minimum -> repeatExact(atom, minimum)
+            atom.kind == RegexAtomKind.EMPTY -> {
+                val copies = if (minimum == 0) 1 else minimum + 1
+                RegexAtomCost(
+                    instructions = copies.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
+                    nullable = true,
+                    kind = if (copies == 1) RegexAtomKind.EMPTY else RegexAtomKind.OTHER,
+                )
+            }
+
+            else -> {
+                // x{m,n} simplifies to m exact copies followed by n-m nested
+                // QUEST copies, one branch instruction per optional copy.
+                RegexAtomCost(
+                    instructions = boundedRegexCostAdd(
+                        boundedRegexCostMultiply(atom.instructions, maximum),
+                        maximum - minimum,
+                    ),
+                    nullable = minimum == 0 || atom.nullable,
+                    kind = if (minimum == 0 && maximum == 1) {
+                        RegexAtomKind.QUEST
+                    } else {
+                        RegexAtomKind.OTHER
+                    },
+                    nonGreedy = nonGreedy,
+                )
+            }
+        }
+        replaceLastAtom(repeated)
+    }
+
+    private fun repeatOpen(
+        atom: RegexAtomCost,
+        minimum: Int,
+        nonGreedy: Boolean,
+    ): RegexAtomCost {
+        if (atom.kind == RegexAtomKind.EMPTY) {
+            val copies = minimum.coerceAtLeast(1)
+            return RegexAtomCost(
+                instructions = copies.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
+                nullable = true,
+                kind = if (copies == 1) RegexAtomKind.EMPTY else RegexAtomKind.OTHER,
+            )
+        }
+        return when (minimum) {
+            0 -> quantifiedAtom(atom, RegexAtomKind.STAR, nonGreedy)
+            1 -> quantifiedAtom(atom, RegexAtomKind.PLUS, nonGreedy)
+
+            else -> RegexAtomCost(
+                instructions = boundedRegexCostAdd(
+                    boundedRegexCostMultiply(atom.instructions, minimum),
+                    1,
+                ),
+                nullable = atom.nullable,
+                nonGreedy = nonGreedy,
+            )
+        }
+    }
+
+    private fun quantifiedAtom(
+        atom: RegexAtomCost,
+        kind: RegexAtomKind,
+        nonGreedy: Boolean,
+    ): RegexAtomCost {
+        if (atom.kind == kind && atom.nonGreedy == nonGreedy) return atom
+        val extraInstructions = when (kind) {
+            RegexAtomKind.STAR -> if (atom.nullable) 2 else 1
+            RegexAtomKind.PLUS, RegexAtomKind.QUEST -> 1
+            else -> 0
+        }
+        return RegexAtomCost(
+            instructions = boundedRegexCostAdd(atom.instructions, extraInstructions),
+            nullable = kind != RegexAtomKind.PLUS || atom.nullable,
+            kind = kind,
+            nonGreedy = nonGreedy,
+        )
+    }
+
+    private fun repeatExact(atom: RegexAtomCost, copies: Int): RegexAtomCost = when (copies) {
+        0 -> RegexAtomCost.empty()
+        1 -> atom
+        else -> RegexAtomCost(
+            instructions = boundedRegexCostMultiply(atom.instructions, copies),
+            nullable = atom.nullable,
+        )
+    }
+
+    private fun sequence(): RegexAtomCost {
+        if (atoms.isEmpty()) return RegexAtomCost.empty()
+        if (atoms.size == 1) return atoms.single()
+        var cost = 0
+        var nullable = true
+        val literalTokens = ArrayList<String>()
+        var hasOnlyLiteralTokens = true
+        atoms.forEach { atom ->
+            cost = boundedRegexCostAdd(cost, atom.instructions)
+            nullable = nullable && atom.nullable
+            val atomTokens = atom.literalTokens
+            if (atomTokens == null) {
+                hasOnlyLiteralTokens = false
+            } else if (hasOnlyLiteralTokens) {
+                literalTokens += atomTokens
+            }
+        }
+        return RegexAtomCost(
+            instructions = cost,
+            nullable = nullable,
+            literalTokens = literalTokens.takeIf { hasOnlyLiteralTokens },
+        )
+    }
+
+    private fun replaceLastAtom(replacement: RegexAtomCost) {
+        atoms[atoms.lastIndex] = replacement
+    }
+}
+
+private fun estimateLiteralAlternationCost(sequences: List<List<String>>): Int {
+    if (sequences.isEmpty()) return 1
+    if (sequences.all { it == sequences.first() }) {
+        return sequences.first().size.coerceAtLeast(1)
+    }
+    val commonPrefixLength = (0 until sequences.minOf { it.size })
+        .takeWhile { tokenIndex ->
+            sequences.all { sequence -> sequence[tokenIndex] == sequences.first()[tokenIndex] }
+        }
+        .count()
+    if (commonPrefixLength > 0) {
+        return boundedRegexCostAdd(
+            commonPrefixLength,
+            estimateLiteralAlternationCost(
+                sequences.map { sequence -> sequence.drop(commonPrefixLength) },
+            ),
+        )
+    }
+    if (sequences.all { it.size == 1 }) return 1
+    return boundedRegexCostAdd(
+        sequences.fold(0) { total, sequence ->
+            boundedRegexCostAdd(total, sequence.size.coerceAtLeast(1))
+        },
+        sequences.size - 1,
+    )
+}
+
+private const val REGEX_PROGRAM_FIXED_INSTRUCTIONS = 2
+private const val REGEX_NULLABLE_PROGRAM_SIZE_LIMIT = 4 * 1024
+
+private fun Char.isHexDigit(): Boolean = digitToIntOrNull(radix = 16) != null
 
 private fun boundedRegexCostAdd(left: Int, right: Int): Int =
     (left.toLong() + right.toLong())

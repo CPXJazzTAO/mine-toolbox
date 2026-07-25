@@ -1,5 +1,6 @@
 package com.mine.toolbox.feature.text.domain
 
+import com.google.re2j.Pattern
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
@@ -200,6 +201,162 @@ class TextProcessorsTest {
                 ),
             ),
         )
+    }
+
+    @Test(timeout = 1_500)
+    fun `regex rejects large nullable program before matcher epsilon traversal`() {
+        assertEquals(
+            TextResult.Failure(
+                TextError.INVALID_REGEX,
+                TextErrorDetail.RegexSyntax(
+                    index = null,
+                    reason = RegexSyntaxReason.PATTERN_TOO_COMPLEX,
+                ),
+            ),
+            processor.processBlocking(
+                TextRequest(
+                    TextOperation.REGEX_MATCH,
+                    "a",
+                    TextOptions(regexPattern = "(((?:a*)*){1000}){11}"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `regex accepts deeply nested optional groups when compiled program stays small`() {
+        var pattern = "a"
+        repeat(14) {
+            pattern = "($pattern)?"
+        }
+
+        val result = processor.processBlocking(
+            TextRequest(
+                TextOperation.REGEX_MATCH,
+                "",
+                TextOptions(regexPattern = pattern),
+            ),
+        )
+
+        assertTrue(result is TextResult.Success)
+    }
+
+    @Test
+    fun `regex preflight accounts for optional copies in closed counted repetition`() {
+        assertTrue(exceedsRegexProgramBudget("(a{0,250}){0,250}"))
+    }
+
+    @Test
+    fun `regex preflight accounts for loop instruction in open counted repetition`() {
+        assertTrue(exceedsRegexProgramBudget("((a{0,}){1000}){20}"))
+    }
+
+    @Test
+    fun `regex preflight keeps unary quantifier cost linear`() {
+        var pattern = "a"
+        repeat(14) {
+            pattern = "($pattern)?"
+        }
+
+        assertFalse(exceedsRegexProgramBudget(pattern))
+    }
+
+    @Test
+    fun `regex preflight does not count lazy suffix as another quantifier`() {
+        val pattern = "((a{100}?){10}?){64}"
+
+        assertFalse(exceedsRegexProgramBudget(pattern))
+        assertTrue(
+            processor.processBlocking(
+                TextRequest(
+                    TextOperation.REGEX_MATCH,
+                    "",
+                    TextOptions(regexPattern = pattern),
+                ),
+            ) is TextResult.Success,
+        )
+    }
+
+    @Test
+    fun `regex preflight repeats only the final atom in a quoted literal`() {
+        val pattern = """(\Qabc\E{1000}){20}"""
+
+        assertFalse(exceedsRegexProgramBudget(pattern))
+        assertTrue(
+            processor.processBlocking(
+                TextRequest(
+                    TextOperation.REGEX_MATCH,
+                    "",
+                    TextOptions(regexPattern = pattern),
+                ),
+            ) is TextResult.Success,
+        )
+    }
+
+    @Test
+    fun `regex preflight accounts for nullable star and empty capture instructions`() {
+        assertTrue(exceedsRegexProgramBudget("((((a)?)*){1000}){7}"))
+        assertTrue(exceedsRegexProgramBudget("((){1000}){30}"))
+        assertTrue(exceedsRegexProgramBudget("(((?i:a)|b){1000}){20}"))
+        val ungreedyPattern = "(?:(?:(?:(?U)a*)*){1000}){30}"
+        assertEquals(6, estimateRegexProgramSize("(?:(?U)a*)*"))
+        assertTrue(
+            "estimated ${estimateRegexProgramSize(ungreedyPattern)} instructions",
+            exceedsRegexProgramBudget(ungreedyPattern),
+        )
+        assertTrue(
+            exceedsRegexProgramBudget("(?:(?:(?:(?i)ab|(?-i)ab)){1000}){30}"),
+        )
+        assertTrue(
+            exceedsRegexProgramBudget("(?:(?:(?:(?s).a|(?-s).a)){1000}){30}"),
+        )
+    }
+
+    @Test
+    fun `regex preflight prices alternation and noncapturing groups without phantom atoms`() {
+        val compactPatterns = listOf(
+            "((a|b){1000}){11}",
+            "((a|b){1000}){20}",
+            "((?:a){1000}){14}",
+            """((\x61){1000}){14}""",
+            "((😀){1000}){17}",
+            "((ab|ac){1000}){10}",
+        )
+
+        compactPatterns.forEach { pattern ->
+            assertFalse(pattern, exceedsRegexProgramBudget(pattern))
+            assertTrue(
+                pattern,
+                Pattern.compile(pattern).programSize() <= REGEX_PROGRAM_SIZE_LIMIT,
+            )
+        }
+    }
+
+    @Test
+    fun `regex preflight estimate is never below compiled size for supported structure matrix`() {
+        val patterns = listOf(
+            "(a{0,25}){0,25}",
+            "((a{0,}){10}){2}",
+            "((((a)?)*){10}){7}",
+            "((){10}){3}",
+            "((a|b){10}){20}",
+            "((?:a){10}){14}",
+            """((\x61){10}){14}""",
+            "((😀){10}){17}",
+            "((ab|ac){10}){10}",
+            "(((?:a*)*){10}){11}",
+            "(((?i:a)|b){10}){20}",
+            """(\Qabc\E{10}){20}""",
+        )
+
+        patterns.forEach { pattern ->
+            val estimated = estimateRegexProgramSize(pattern)
+            val compiled = Pattern.compile(pattern).programSize()
+            assertTrue(
+                "$pattern estimated $estimated instructions below compiled size $compiled",
+                estimated >= compiled,
+            )
+        }
     }
 
     @Test
