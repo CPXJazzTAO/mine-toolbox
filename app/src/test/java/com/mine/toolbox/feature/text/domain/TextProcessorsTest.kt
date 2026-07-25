@@ -313,6 +313,14 @@ class TextProcessorsTest {
     }
 
     @Test
+    fun `regex preflight rejects nested empty bounded repetitions before RE2J expansion`() {
+        val pattern = "(?:(?:){0,200}){0,200}"
+
+        assertTrue(exceedsRegexProgramBudget(pattern))
+        assertTrue(Pattern.compile(pattern).programSize() > REGEX_PROGRAM_SIZE_LIMIT)
+    }
+
+    @Test
     fun `regex preflight prices alternation and noncapturing groups without phantom atoms`() {
         val compactPatterns = listOf(
             "((a|b){1000}){11}",
@@ -335,6 +343,9 @@ class TextProcessorsTest {
     @Test
     fun `regex preflight estimate is never below compiled size for supported structure matrix`() {
         val patterns = listOf(
+            "(?:){200}",
+            "(?:){0,200}",
+            "(?:){200,}",
             "(a{0,25}){0,25}",
             "((a{0,}){10}){2}",
             "((((a)?)*){10}){7}",
@@ -344,19 +355,22 @@ class TextProcessorsTest {
             """((\x61){10}){14}""",
             "((😀){10}){17}",
             "((ab|ac){10}){10}",
+            "(?:aa|aa|ab)",
+            "(?:aa|aa)",
+            "(?:aa|ab|ac)",
+            "(?:a|a|b)",
             "(((?:a*)*){10}){11}",
             "(((?i:a)|b){10}){20}",
             """(\Qabc\E{10}){20}""",
         )
 
-        patterns.forEach { pattern ->
+        val estimates = patterns.map { pattern ->
             val estimated = estimateRegexProgramSize(pattern)
             val compiled = Pattern.compile(pattern).programSize()
-            assertTrue(
-                "$pattern estimated $estimated instructions below compiled size $compiled",
-                estimated >= compiled,
-            )
+            "$pattern estimated $estimated instructions; compiled size $compiled" to (estimated >= compiled)
         }
+
+        assertTrue(estimates.joinToString(), estimates.all { it.second })
     }
 
     @Test

@@ -676,7 +676,13 @@ private class RegexComplexityFrame(
         }
         val literalSequences = branches.map { it.literalTokens }
         val literalCost = if (literalSequences.all { it != null }) {
-            estimateLiteralAlternationCost(literalSequences.filterNotNull())
+            val sequences = literalSequences.filterNotNull()
+            val containsDuplicateMultiRuneBranch = sequences
+                .filter { it.size > 1 }
+                .groupingBy { it }
+                .eachCount()
+                .any { it.value > 1 }
+            if (containsDuplicateMultiRuneBranch) null else estimateLiteralAlternationCost(sequences)
         } else {
             null
         }
@@ -742,15 +748,6 @@ private class RegexComplexityFrame(
             maximum < minimum -> RegexAtomCost.empty()
             maximum == 0 -> RegexAtomCost.empty()
             maximum == minimum -> repeatExact(atom, minimum)
-            atom.kind == RegexAtomKind.EMPTY -> {
-                val copies = if (minimum == 0) 1 else minimum + 1
-                RegexAtomCost(
-                    instructions = copies.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
-                    nullable = true,
-                    kind = if (copies == 1) RegexAtomKind.EMPTY else RegexAtomKind.OTHER,
-                )
-            }
-
             else -> {
                 // x{m,n} simplifies to m exact copies followed by n-m nested
                 // QUEST copies, one branch instruction per optional copy.
@@ -777,14 +774,6 @@ private class RegexComplexityFrame(
         minimum: Int,
         nonGreedy: Boolean,
     ): RegexAtomCost {
-        if (atom.kind == RegexAtomKind.EMPTY) {
-            val copies = minimum.coerceAtLeast(1)
-            return RegexAtomCost(
-                instructions = copies.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
-                nullable = true,
-                kind = if (copies == 1) RegexAtomKind.EMPTY else RegexAtomKind.OTHER,
-            )
-        }
         return when (minimum) {
             0 -> quantifiedAtom(atom, RegexAtomKind.STAR, nonGreedy)
             1 -> quantifiedAtom(atom, RegexAtomKind.PLUS, nonGreedy)
