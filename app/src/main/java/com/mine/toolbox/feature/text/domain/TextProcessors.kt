@@ -774,6 +774,14 @@ private class RegexComplexityFrame(
         minimum: Int,
         nonGreedy: Boolean,
     ): RegexAtomCost {
+        if (atom.kind == RegexAtomKind.EMPTY) {
+            val copies = minimum.coerceAtLeast(1)
+            return RegexAtomCost(
+                instructions = copies.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
+                nullable = true,
+                kind = if (copies == 1) RegexAtomKind.EMPTY else RegexAtomKind.OTHER,
+            )
+        }
         return when (minimum) {
             0 -> quantifiedAtom(atom, RegexAtomKind.STAR, nonGreedy)
             1 -> quantifiedAtom(atom, RegexAtomKind.PLUS, nonGreedy)

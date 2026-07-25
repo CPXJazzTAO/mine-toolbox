@@ -321,6 +321,15 @@ class TextProcessorsTest {
     }
 
     @Test
+    fun `regex preflight accepts compact nested open empty repetitions`() {
+        val pattern = "(?:(?:(?:){0,}){1000}){2}"
+
+        assertEquals(2_002, estimateRegexProgramSize(pattern))
+        assertFalse(exceedsRegexProgramBudget(pattern))
+        assertEquals(2_002, Pattern.compile(pattern).programSize())
+    }
+
+    @Test
     fun `regex preflight prices alternation and noncapturing groups without phantom atoms`() {
         val compactPatterns = listOf(
             "((a|b){1000}){11}",
