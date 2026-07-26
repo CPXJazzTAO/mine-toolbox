@@ -250,7 +250,15 @@ private fun diagnoseStructuralRegexError(pattern: String): TextErrorDetail.Regex
         }
         when (character) {
             '[' -> classStart = index
-            '(' -> groupStack.addLast(index)
+            '(' -> {
+                if (groupStack.size >= REGEX_GROUP_NESTING_LIMIT) {
+                    return TextErrorDetail.RegexSyntax(
+                        index = null,
+                        reason = RegexSyntaxReason.PATTERN_TOO_COMPLEX,
+                    )
+                }
+                groupStack.addLast(index)
+            }
             ')' -> if (groupStack.isEmpty()) {
                 return TextErrorDetail.RegexSyntax(
                     index = index,
@@ -281,7 +289,7 @@ internal fun exceedsRegexProgramBudget(
 ): Boolean {
     val estimate = estimateRegexProgram(pattern, defaultCaseInsensitive)
     return estimate.instructions > REGEX_PROGRAM_SIZE_LIMIT ||
-        (estimate.nullable && estimate.instructions > REGEX_NULLABLE_PROGRAM_SIZE_LIMIT)
+        estimate.emptyPathInstructions > REGEX_EPSILON_PATH_LIMIT
 }
 
 internal fun estimateRegexProgramSize(
@@ -291,7 +299,7 @@ internal fun estimateRegexProgramSize(
 
 private data class RegexProgramEstimate(
     val instructions: Int,
-    val nullable: Boolean,
+    val emptyPathInstructions: Int,
 )
 
 private fun estimateRegexProgram(
@@ -451,6 +459,14 @@ private fun estimateRegexProgram(
                             groupAtom.instructions,
                             group.captureInstructions,
                         ),
+                        emptyPathInstructions = if (groupAtom.nullable) {
+                            boundedRegexCostAdd(
+                                groupAtom.emptyPathInstructions,
+                                group.captureInstructions,
+                            )
+                        } else {
+                            0
+                        },
                         kind = RegexAtomKind.OTHER,
                         literalTokens = null,
                         runeMergeKey = null,
@@ -521,7 +537,10 @@ private fun estimateRegexProgram(
     )
     return RegexProgramEstimate(
         instructions = programCost,
-        nullable = expression.nullable,
+        emptyPathInstructions = boundedRegexCostAdd(
+            expression.emptyPathInstructions,
+            REGEX_PROGRAM_FIXED_INSTRUCTIONS,
+        ),
     )
 }
 
@@ -663,6 +682,7 @@ private enum class RegexAtomKind { EMPTY, RUNE, STAR, PLUS, QUEST, OTHER }
 private data class RegexAtomCost(
     val instructions: Int,
     val nullable: Boolean,
+    val emptyPathInstructions: Int = if (nullable) instructions else 0,
     val kind: RegexAtomKind = RegexAtomKind.OTHER,
     val nonGreedy: Boolean = false,
     val literalTokens: List<String>? = null,
@@ -705,6 +725,9 @@ private class RegexComplexityFrame(
     fun addAtom(atom: RegexAtomCost) {
         atoms += atom.copy(
             instructions = atom.instructions.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
+            emptyPathInstructions = atom.emptyPathInstructions.coerceAtMost(
+                REGEX_PROGRAM_SIZE_LIMIT + 1,
+            ),
         )
     }
 
@@ -750,6 +773,7 @@ private class RegexComplexityFrame(
         } else {
             null
         }
+        val nullableBranches = branches.filter { it.nullable }
         return RegexAtomCost(
             instructions = literalCost ?: boundedRegexCostAdd(
                 branches.fold(0) { total, branch ->
@@ -757,7 +781,10 @@ private class RegexComplexityFrame(
                 },
                 branches.size - 1,
             ),
-            nullable = branches.any { it.nullable },
+            nullable = nullableBranches.isNotEmpty(),
+            emptyPathInstructions = nullableBranches.maxOfOrNull {
+                boundedRegexCostAdd(it.emptyPathInstructions, branches.size - 1)
+            } ?: 0,
         )
     }
 
@@ -781,6 +808,11 @@ private class RegexComplexityFrame(
                         if (atom.nullable) 2 else 1,
                     ),
                     nullable = true,
+                    emptyPathInstructions = if (atom.nullable) {
+                        boundedRegexCostAdd(atom.emptyPathInstructions, 2)
+                    } else {
+                        1
+                    },
                     kind = RegexAtomKind.STAR,
                     nonGreedy = nonGreedy,
                 )
@@ -788,6 +820,11 @@ private class RegexComplexityFrame(
                 '+' -> RegexAtomCost(
                     instructions = boundedRegexCostAdd(atom.instructions, 1),
                     nullable = atom.nullable,
+                    emptyPathInstructions = if (atom.nullable) {
+                        boundedRegexCostAdd(atom.emptyPathInstructions, 1)
+                    } else {
+                        0
+                    },
                     kind = RegexAtomKind.PLUS,
                     nonGreedy = nonGreedy,
                 )
@@ -795,6 +832,11 @@ private class RegexComplexityFrame(
                 else -> RegexAtomCost(
                     instructions = boundedRegexCostAdd(atom.instructions, 1),
                     nullable = true,
+                    emptyPathInstructions = if (atom.nullable) {
+                        boundedRegexCostAdd(atom.emptyPathInstructions, 1)
+                    } else {
+                        1
+                    },
                     kind = RegexAtomKind.QUEST,
                     nonGreedy = nonGreedy,
                 )
@@ -821,6 +863,24 @@ private class RegexComplexityFrame(
                         maximum - minimum,
                     ),
                     nullable = minimum == 0 || atom.nullable,
+                    emptyPathInstructions = if (minimum == 0 || atom.nullable) {
+                        boundedRegexCostAdd(
+                            boundedRegexCostMultiply(
+                                atom.emptyPathInstructions,
+                                minimum,
+                            ),
+                            boundedRegexCostMultiply(
+                                if (atom.nullable) {
+                                    boundedRegexCostAdd(atom.emptyPathInstructions, 1)
+                                } else {
+                                    1
+                                },
+                                maximum - minimum,
+                            ),
+                        )
+                    } else {
+                        0
+                    },
                     kind = if (minimum == 0 && maximum == 1) {
                         RegexAtomKind.QUEST
                     } else {
@@ -843,6 +903,7 @@ private class RegexComplexityFrame(
             return RegexAtomCost(
                 instructions = copies.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
                 nullable = true,
+                emptyPathInstructions = copies.coerceAtMost(REGEX_PROGRAM_SIZE_LIMIT + 1),
                 kind = if (copies == 1) RegexAtomKind.EMPTY else RegexAtomKind.OTHER,
             )
         }
@@ -856,6 +917,14 @@ private class RegexComplexityFrame(
                     1,
                 ),
                 nullable = atom.nullable,
+                emptyPathInstructions = if (atom.nullable) {
+                    boundedRegexCostAdd(
+                        boundedRegexCostMultiply(atom.emptyPathInstructions, minimum),
+                        1,
+                    )
+                } else {
+                    0
+                },
                 nonGreedy = nonGreedy,
             )
         }
@@ -875,6 +944,14 @@ private class RegexComplexityFrame(
         return RegexAtomCost(
             instructions = boundedRegexCostAdd(atom.instructions, extraInstructions),
             nullable = kind != RegexAtomKind.PLUS || atom.nullable,
+            emptyPathInstructions = when {
+                kind == RegexAtomKind.PLUS && !atom.nullable -> 0
+                atom.nullable -> boundedRegexCostAdd(
+                    atom.emptyPathInstructions,
+                    extraInstructions,
+                )
+                else -> extraInstructions
+            },
             kind = kind,
             nonGreedy = nonGreedy,
         )
@@ -886,6 +963,11 @@ private class RegexComplexityFrame(
         else -> RegexAtomCost(
             instructions = boundedRegexCostMultiply(atom.instructions, copies),
             nullable = atom.nullable,
+            emptyPathInstructions = if (atom.nullable) {
+                boundedRegexCostMultiply(atom.emptyPathInstructions, copies)
+            } else {
+                0
+            },
         )
     }
 
@@ -909,6 +991,13 @@ private class RegexComplexityFrame(
         return RegexAtomCost(
             instructions = cost,
             nullable = nullable,
+            emptyPathInstructions = if (nullable) {
+                atoms.fold(0) { total, atom ->
+                    boundedRegexCostAdd(total, atom.emptyPathInstructions)
+                }
+            } else {
+                0
+            },
             literalTokens = literalTokens.takeIf { hasOnlyLiteralTokens },
         )
     }
@@ -946,7 +1035,8 @@ private fun estimateLiteralAlternationCost(sequences: List<List<String>>): Int {
 }
 
 private const val REGEX_PROGRAM_FIXED_INSTRUCTIONS = 2
-private const val REGEX_NULLABLE_PROGRAM_SIZE_LIMIT = 4 * 1024
+private const val REGEX_GROUP_NESTING_LIMIT = 256
+private const val REGEX_EPSILON_PATH_LIMIT = 8 * 1024
 
 private fun Char.isHexDigit(): Boolean = digitToIntOrNull(radix = 16) != null
 

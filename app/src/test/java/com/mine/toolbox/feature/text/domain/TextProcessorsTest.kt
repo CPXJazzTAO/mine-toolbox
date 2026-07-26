@@ -223,6 +223,42 @@ class TextProcessorsTest {
         )
     }
 
+    @Test(timeout = 1_500)
+    fun `regex rejects excessive group nesting before re2j compilation`() {
+        val nesting = 3_000
+        val pattern = "(".repeat(nesting) + "a" + ")".repeat(nesting)
+
+        assertEquals(
+            TextResult.Failure(
+                TextError.INVALID_REGEX,
+                TextErrorDetail.RegexSyntax(
+                    index = null,
+                    reason = RegexSyntaxReason.PATTERN_TOO_COMPLEX,
+                ),
+            ),
+            processor.processBlocking(
+                TextRequest(
+                    TextOperation.REGEX_MATCH,
+                    "a",
+                    TextOptions(regexPattern = pattern),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `regex accepts nullable program within documented instruction limit`() {
+        val result = processor.processBlocking(
+            TextRequest(
+                TextOperation.REGEX_MATCH,
+                "",
+                TextOptions(regexPattern = "(a{0,1000}){5}"),
+            ),
+        )
+
+        assertTrue(result is TextResult.Success)
+    }
+
     @Test
     fun `regex accepts deeply nested optional groups when compiled program stays small`() {
         var pattern = "a"

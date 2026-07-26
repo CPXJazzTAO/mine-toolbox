@@ -242,7 +242,7 @@ Use `Json { prettyPrint = true; prettyPrintIndent = "  " }` for formatting and a
 
 - [ ] **Step 6: Implement text and regex processors**
 
-Use `Locale.ROOT` for case conversion, `LinkedHashSet` for stable deduplication, and comparator options for ascending/descending and case sensitivity. Regex uses RE2/J 1.8 for linear-time matching; its documented dialect excludes lookaround and backreferences. Reject patterns over 16 KiB UTF-8, estimated or compiled programs over 64 Ki instructions, retain at most 256 matches、64 capture groups and 64 KiB formatted UTF-8 output, and check coroutine cancellation while scanning. Return typed match/range/group records and safe typed syntax reasons; UI resources provide all labels. No match remains a successful empty typed result.
+Use `Locale.ROOT` for case conversion, `LinkedHashSet` for stable deduplication, and comparator options for ascending/descending and case sensitivity. Regex uses RE2/J 1.8 for linear-time matching; its documented dialect excludes lookaround and backreferences. Reject patterns over 16 KiB UTF-8, group nesting over 256 levels, estimated or compiled programs over 64 Ki instructions, or a nullable empty-transition path over 8 Ki instructions; retain at most 256 matches、64 capture groups and 64 KiB formatted UTF-8 output, and check coroutine cancellation while scanning. Return typed match/range/group records and safe typed syntax reasons; UI resources provide all labels. No match remains a successful empty typed result.
 
 - [ ] **Step 7: Run complete domain suite**
 
