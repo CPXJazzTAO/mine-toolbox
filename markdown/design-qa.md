@@ -2,14 +2,14 @@
 
 ## 验收结论
 
-final result: blocked
+final result: passed
 
-验收日期：2026-07-24。
+验收日期：2026-07-26。
 
-阻塞说明：最终分支审查确认当前实现仍存在 SavedState 容量、任务真实取消、
-正则资源上限、Unicode/JWT/时间戳契约、错误边界和 700 dp 响应式布局等未关闭项。
-在修复后的同一源码状态完成 fresh JVM、Lint、Debug APK、API 36 设备门禁与视觉复验前，
-本页后续旧记录仅作为 `2778aa2` 基线历史，不构成发布通过结论。
+最终分支审查提出的 SavedState 容量、任务真实取消、正则资源上限、
+Unicode/JWT/时间戳契约、错误边界和 700 dp 响应式布局问题均已关闭。
+同一源码状态已完成 fresh JVM、Lint、Debug APK、API 36 设备门禁与视觉复验，
+未发现剩余 P0、P1 或 P2 问题。
 
 ## 视觉真相、实拍与归一化比较
 
@@ -61,10 +61,11 @@ final result: blocked
 .\gradlew.bat :app:testDebugUnitTest lintDebug :app:assembleDebug :app:connectedDebugAndroidTest --rerun-tasks --console=plain
 ```
 
-- JVM 单元测试：73 个通过，0 failures / 0 errors / 0 skipped。
-- API 36 设备测试：62 个通过，0 failures / 0 errors / 0 skipped。
-- `lintDebug`：通过，0 errors。
+- JVM 单元测试：101 个通过，0 failures / 0 errors / 0 skipped。
+- API 36 设备测试：67 个通过，0 failures / 0 errors / 0 skipped。
+- `lintDebug`：通过，0 errors / 6 warnings。
 - `:app:assembleDebug`：通过，生成 `app/build/outputs/apk/debug/app-debug.apk`。
+- Debug APK：19,211,245 bytes；SHA-256 `8C2B9D12980FDCB014C6BC38924E8E998D91F015B384BC8D9F673DE1031A7EB8`。
 - 最终结果：`BUILD SUCCESSFUL`。
 
 ## 非阻塞差异

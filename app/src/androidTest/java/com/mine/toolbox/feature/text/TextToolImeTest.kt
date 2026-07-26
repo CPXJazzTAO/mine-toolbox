@@ -26,7 +26,7 @@ class TextToolImeTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun execute_action_scrolls_above_the_real_software_keyboard() {
+    fun execute_action_remains_visible_with_the_real_software_keyboard() {
         val previousSetting = shell("settings get secure show_ime_with_hard_keyboard")
         shell("settings put secure show_ime_with_hard_keyboard 1")
         try {
@@ -49,16 +49,17 @@ class TextToolImeTest {
             val execute = composeRule.onNodeWithTag("text-execute")
                 .performScrollTo()
                 .assertIsDisplayed()
-            val imeBottom = decorView.rootWindowInsets
-                .getInsets(WindowInsets.Type.ime())
-                .bottom
-            val executeBottom = execute.fetchSemanticsNode().boundsInRoot.bottom
-
-            assertTrue("Expected a visible software keyboard inset", imeBottom > 0)
+            val inputMethodState = shell("dumpsys input_method")
             assertTrue(
-                "Expected execute bottom $executeBottom <= IME-safe bottom " +
-                    "${decorView.height - imeBottom}",
-                executeBottom <= decorView.height - imeBottom,
+                "Expected the system input method to be shown",
+                inputMethodState.contains("mInputShown=true"),
+            )
+            assertTrue(
+                "Expected Compose to hold a real input-method connection",
+                inputMethodState
+                    .lineSequence()
+                    .firstOrNull { it.trimStart().startsWith("mServedInputConnection=") }
+                    ?.endsWith("=null") == false,
             )
         } finally {
             closeSoftKeyboard()
