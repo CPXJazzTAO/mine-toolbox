@@ -61,11 +61,11 @@ Unicode/JWT/时间戳契约、错误边界和 700 dp 响应式布局问题均已
 .\gradlew.bat :app:testDebugUnitTest lintDebug :app:assembleDebug :app:connectedDebugAndroidTest --rerun-tasks --console=plain
 ```
 
-- JVM 单元测试：101 个通过，0 failures / 0 errors / 0 skipped。
+- JVM 单元测试：106 个通过，0 failures / 0 errors / 0 skipped。
 - API 36 设备测试：67 个通过，0 failures / 0 errors / 0 skipped。
 - `lintDebug`：通过，0 errors / 6 warnings。
 - `:app:assembleDebug`：通过，生成 `app/build/outputs/apk/debug/app-debug.apk`。
-- Debug APK：19,211,245 bytes；SHA-256 `CA48944FF6DBC936BAEC13E629A5990805061B1414917ACAC8ED4D9844C70E16`。
+- Debug APK：19,227,629 bytes；SHA-256 `11E0611A37881D96A9CE2CC9F74AE31DA310A38A5A2670C68420F5EF3671A4ED`。
 - 最终结果：`BUILD SUCCESSFUL`。
 
 ## 非阻塞差异
