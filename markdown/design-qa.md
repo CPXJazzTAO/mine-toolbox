@@ -65,7 +65,7 @@ Unicode/JWT/时间戳契约、错误边界和 700 dp 响应式布局问题均已
 - API 36 设备测试：67 个通过，0 failures / 0 errors / 0 skipped。
 - `lintDebug`：通过，0 errors / 6 warnings。
 - `:app:assembleDebug`：通过，生成 `app/build/outputs/apk/debug/app-debug.apk`。
-- Debug APK：19,211,245 bytes；SHA-256 `8C2B9D12980FDCB014C6BC38924E8E998D91F015B384BC8D9F673DE1031A7EB8`。
+- Debug APK：19,211,245 bytes；SHA-256 `CA48944FF6DBC936BAEC13E629A5990805061B1414917ACAC8ED4D9844C70E16`。
 - 最终结果：`BUILD SUCCESSFUL`。
 
 ## 非阻塞差异

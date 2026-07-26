@@ -17,11 +17,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -102,6 +103,7 @@ sealed interface TextToolAction {
 fun TextToolScreen(
     state: TextToolUiState,
     onAction: (TextToolAction) -> Unit,
+    imeInsets: WindowInsets = WindowInsets.ime,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -140,7 +142,7 @@ fun TextToolScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .imePadding()
+                        .windowInsetsPadding(imeInsets)
                         .testTag("text-compact-layout"),
                     state = listState,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),

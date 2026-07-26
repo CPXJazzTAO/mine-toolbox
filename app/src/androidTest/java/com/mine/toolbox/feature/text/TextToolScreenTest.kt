@@ -4,8 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -231,12 +230,8 @@ class TextToolScreenTest {
     fun compact_screen_scrolls_actions_into_view_after_keyboard_input() {
         composeRule.setContent {
             val controlledImeInsets = WindowInsets(bottom = 240.dp)
-            Box(
-                Modifier
-                    .requiredSize(360.dp, 700.dp)
-                    .padding(controlledImeInsets.asPaddingValues()),
-            ) {
-                TestTextToolScreen()
+            Box(Modifier.requiredSize(360.dp, 700.dp)) {
+                TestTextToolScreen(imeInsets = controlledImeInsets)
             }
         }
 
@@ -248,7 +243,18 @@ class TextToolScreenTest {
         assertFullyVisibleWithin(input, viewport)
 
         viewport.performScrollToNode(hasTestTag("text-execute"))
-        assertFullyVisibleWithin(composeRule.onNodeWithTag("text-execute"), viewport)
+        val execute = composeRule.onNodeWithTag("text-execute")
+        assertFullyVisibleWithin(execute, viewport)
+        val screenBottom = composeRule.onNodeWithTag("text-tool-screen")
+            .fetchSemanticsNode()
+            .boundsInRoot
+            .bottom
+        val imeTop = screenBottom - with(composeRule.density) { 240.dp.toPx() }
+        val viewportBottom = viewport.fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue(
+            "Expected IME-safe viewport bottom $viewportBottom <= $imeTop",
+            viewportBottom <= imeTop,
+        )
     }
 
     @Test
@@ -587,11 +593,13 @@ class TextToolScreenTest {
     private fun TestTextToolScreen(
         initialState: TextToolUiState = TextToolUiState(),
         onStateChanged: (TextToolUiState) -> Unit = {},
+        imeInsets: WindowInsets = WindowInsets.ime,
     ) {
         var state by remember { mutableStateOf(initialState) }
         onStateChanged(state)
         TextToolScreen(
             state = state,
+            imeInsets = imeInsets,
             onAction = { action ->
                 state = reduceForTest(state, action)
             },
