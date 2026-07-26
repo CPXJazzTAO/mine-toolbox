@@ -26,16 +26,74 @@ private fun String.capitalizeFirstCharacter(): String = replaceFirstChar { chara
     character.titlecase(Locale.ROOT)
 }
 
-private fun String.uniqueLines(): String = LinkedHashSet(lines()).joinToString("\n")
+private suspend fun String.uniqueLines(): String {
+    val uniqueLines = LinkedHashSet<String>()
+    splitLinesCooperatively().forEachIndexed { index, line ->
+        uniqueLines += line
+        cooperativeCancellationCheckpoint(index + 1)
+    }
+    return uniqueLines.toList().joinLinesCooperatively()
+}
 
-private fun String.sortLines(options: TextOptions): String {
+private suspend fun String.sortLines(options: TextOptions): String {
     val comparator = if (options.caseSensitive) {
         compareBy<String> { it }
     } else {
         compareBy<String> { it.lowercase(Locale.ROOT) }.thenBy { it }
     }
-    val sorted = lines().sortedWith(if (options.descending) comparator.reversed() else comparator)
-    return sorted.joinToString("\n")
+    val orderedComparator = if (options.descending) comparator.reversed() else comparator
+    val sorted = splitLinesCooperatively().sortedWithCancellation(orderedComparator)
+    return sorted.joinLinesCooperatively()
+}
+
+private suspend fun String.splitLinesCooperatively(): List<String> {
+    val result = ArrayList<String>()
+    var lineStart = 0
+    var index = 0
+    var processedCharacters = 0
+    while (index < length) {
+        val delimiterLength = when (this[index]) {
+            '\n' -> 1
+            '\r' -> if (getOrNull(index + 1) == '\n') 2 else 1
+            else -> 0
+        }
+        if (delimiterLength == 0) {
+            index += 1
+        } else {
+            result += substring(lineStart, index)
+            index += delimiterLength
+            lineStart = index
+        }
+        processedCharacters += 1
+        cooperativeCancellationCheckpoint(processedCharacters)
+    }
+    result += substring(lineStart)
+    return result
+}
+
+private suspend fun List<String>.sortedWithCancellation(
+    comparator: Comparator<String>,
+): List<String> {
+    val coroutineContext = currentCoroutineContext()
+    var comparisons = 0
+    val cancellationAwareComparator = Comparator<String> { left, right ->
+        comparisons += 1
+        if (comparisons % LINE_SORT_CANCELLATION_CHECK_INTERVAL == 0) {
+            coroutineContext.ensureActive()
+        }
+        comparator.compare(left, right)
+    }
+    return sortedWith(cancellationAwareComparator)
+}
+
+private suspend fun List<String>.joinLinesCooperatively(): String {
+    val builder = StringBuilder()
+    forEachIndexed { index, line ->
+        if (index > 0) builder.append('\n')
+        builder.append(line)
+        cooperativeCancellationCheckpoint(index + 1)
+    }
+    return builder.toString()
 }
 
 private suspend fun regexMatches(input: String, options: TextOptions): TextResult {
@@ -65,7 +123,10 @@ private suspend fun regexMatches(input: String, options: TextOptions): TextResul
         var truncatedGroups = false
 
         while (matcher.find()) {
-            currentCoroutineContext().ensureActive()
+            cooperativeCancellationCheckpoint(
+                processedUnits = matches.size + 1,
+                interval = REGEX_MATCH_CANCELLATION_CHECK_INTERVAL,
+            )
             if (matches.size >= REGEX_MATCH_LIMIT) {
                 truncatedByMatchLimit = true
                 break
@@ -136,6 +197,9 @@ private suspend fun regexMatches(input: String, options: TextOptions): TextResul
         )
     }
 }
+
+private const val LINE_SORT_CANCELLATION_CHECK_INTERVAL = 256
+private const val REGEX_MATCH_CANCELLATION_CHECK_INTERVAL = 16
 
 private fun invalidRegex(reason: RegexSyntaxReason, index: Int? = null) = TextResult.Failure(
     error = TextError.INVALID_REGEX,

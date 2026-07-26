@@ -6,7 +6,6 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -91,23 +90,29 @@ private fun String.decodeBase64(): String {
     return decoded.decodeUtf8Strict()
 }
 
-private fun String.encodeUrlComponent(): String = buildString {
+private suspend fun String.encodeUrlComponent(): String {
+    val builder = StringBuilder()
+    var processedBytes = 0
     for (byte in utf8Bytes()) {
         val value = byte.toInt() and 0xff
         if (value.isRfc3986Unreserved()) {
-            append(value.toChar())
+            builder.append(value.toChar())
         } else {
-            append('%')
-            append(HEX_DIGITS[value ushr 4])
-            append(HEX_DIGITS[value and 0x0f])
+            builder.append('%')
+            builder.append(HEX_DIGITS[value ushr 4])
+            builder.append(HEX_DIGITS[value and 0x0f])
         }
+        processedBytes += 1
+        cooperativeCancellationCheckpoint(processedBytes)
     }
+    return builder.toString()
 }
 
-private fun String.decodeUrlComponent(): String {
+private suspend fun String.decodeUrlComponent(): String {
     val encoded = utf8Bytes()
     val decoded = ByteArrayOutputStream(encoded.size)
     var index = 0
+    var processedBytes = 0
     while (index < encoded.size) {
         val value = encoded[index].toInt() and 0xff
         if (value == '%'.code) {
@@ -121,6 +126,8 @@ private fun String.decodeUrlComponent(): String {
             decoded.write(value)
             index += 1
         }
+        processedBytes += 1
+        cooperativeCancellationCheckpoint(processedBytes)
     }
     return decoded.toByteArray().decodeUtf8Strict()
 }
@@ -134,63 +141,114 @@ private fun Int.isRfc3986Unreserved(): Boolean =
         this == '_'.code ||
         this == '~'.code
 
-internal fun ByteArray.toLowercaseHex(): String = joinToString("") { byte ->
-    "%02x".format(Locale.ROOT, byte.toInt() and 0xff)
+internal suspend fun ByteArray.toLowercaseHex(): String {
+    val builder = StringBuilder(size * 2)
+    forEachIndexed { index, byte ->
+        val value = byte.toInt() and 0xff
+        builder.append(HEX_DIGITS_LOWERCASE[value ushr 4])
+        builder.append(HEX_DIGITS_LOWERCASE[value and 0x0f])
+        cooperativeCancellationCheckpoint(index + 1)
+    }
+    return builder.toString()
 }
 
-private fun String.decodeHex(): ByteArray {
+private suspend fun String.decodeHex(): ByteArray {
     require(length % 2 == 0)
-    return ByteArray(length / 2) { index ->
+    val decoded = ByteArray(length / 2)
+    decoded.indices.forEach { index ->
         val high = Character.digit(this[index * 2], 16)
         val low = Character.digit(this[index * 2 + 1], 16)
         require(high >= 0 && low >= 0)
-        ((high shl 4) or low).toByte()
+        decoded[index] = ((high shl 4) or low).toByte()
+        cooperativeCancellationCheckpoint(index + 1)
     }
+    return decoded
 }
 
-private fun String.escapeHtml(): String = replace("&", "&amp;")
-    .replace("<", "&lt;")
-    .replace(">", "&gt;")
-    .replace("\"", "&quot;")
-    .replace("'", "&#39;")
-
-private fun String.unescapeHtml(): String = replace("&lt;", "<")
-    .replace("&gt;", ">")
-    .replace("&quot;", "\"")
-    .replace("&#39;", "'")
-    .replace("&amp;", "&")
-
-private fun String.escapeUnicode(): String = buildString(length * 6) {
-    this@escapeUnicode.forEach { codeUnit ->
-        append("\\u%04X".format(Locale.ROOT, codeUnit.code))
+private suspend fun String.escapeHtml(): String {
+    val builder = StringBuilder(length)
+    forEachIndexed { index, character ->
+        builder.append(
+            when (character) {
+                '&' -> "&amp;"
+                '<' -> "&lt;"
+                '>' -> "&gt;"
+                '"' -> "&quot;"
+                '\'' -> "&#39;"
+                else -> character
+            },
+        )
+        cooperativeCancellationCheckpoint(index + 1)
     }
+    return builder.toString()
 }
 
-private fun String.unescapeUnicode(): String = buildString {
+private suspend fun String.unescapeHtml(): String {
+    val builder = StringBuilder(length)
     var index = 0
-    while (index < this@unescapeUnicode.length) {
-        if (this@unescapeUnicode.startsWith("\\u", index)) {
-            val codeUnit = this@unescapeUnicode.parseUnicodeCodeUnit(index)
+    var processedEntities = 0
+    while (index < length) {
+        val (decoded, consumedCharacters) = when {
+            startsWith("&lt;", index) -> '<' to 4
+            startsWith("&gt;", index) -> '>' to 4
+            startsWith("&quot;", index) -> '"' to 6
+            startsWith("&#39;", index) -> '\'' to 5
+            startsWith("&amp;", index) -> '&' to 5
+            else -> this[index] to 1
+        }
+        builder.append(decoded)
+        index += consumedCharacters
+        processedEntities += 1
+        cooperativeCancellationCheckpoint(processedEntities)
+    }
+    return builder.toString()
+}
+
+private suspend fun String.escapeUnicode(): String {
+    val builder = StringBuilder(length * UNICODE_ESCAPE_LENGTH)
+    forEachIndexed { index, codeUnit ->
+        builder.append("\\u")
+        builder.append(HEX_DIGITS[codeUnit.code ushr 12])
+        builder.append(HEX_DIGITS[(codeUnit.code ushr 8) and 0x0f])
+        builder.append(HEX_DIGITS[(codeUnit.code ushr 4) and 0x0f])
+        builder.append(HEX_DIGITS[codeUnit.code and 0x0f])
+        cooperativeCancellationCheckpoint(index + 1)
+    }
+    return builder.toString()
+}
+
+private suspend fun String.unescapeUnicode(): String {
+    val builder = StringBuilder()
+    var index = 0
+    var processedCodeUnits = 0
+    while (index < length) {
+        if (startsWith("\\u", index)) {
+            val codeUnit = parseUnicodeCodeUnit(index)
             if (codeUnit.isHighSurrogate()) {
                 val lowIndex = index + UNICODE_ESCAPE_LENGTH
-                require(this@unescapeUnicode.startsWith("\\u", lowIndex))
-                val lowCodeUnit = this@unescapeUnicode.parseUnicodeCodeUnit(lowIndex)
+                require(startsWith("\\u", lowIndex))
+                val lowCodeUnit = parseUnicodeCodeUnit(lowIndex)
                 require(lowCodeUnit.isLowSurrogate())
-                append(codeUnit)
-                append(lowCodeUnit)
+                builder.append(codeUnit)
+                builder.append(lowCodeUnit)
                 index += UNICODE_ESCAPE_LENGTH * 2
+                processedCodeUnits += 2
             } else {
                 require(!codeUnit.isLowSurrogate())
-                append(codeUnit)
+                builder.append(codeUnit)
                 index += UNICODE_ESCAPE_LENGTH
+                processedCodeUnits += 1
             }
         } else {
-            val codeUnit = this@unescapeUnicode[index]
+            val codeUnit = this[index]
             require(!codeUnit.isSurrogate())
-            append(codeUnit)
+            builder.append(codeUnit)
             index += 1
+            processedCodeUnits += 1
         }
+        cooperativeCancellationCheckpoint(processedCodeUnits)
     }
+    return builder.toString()
 }
 
 private fun String.parseUnicodeCodeUnit(escapeStart: Int): Char {
@@ -212,3 +270,4 @@ private fun Char.isLowSurrogate(): Boolean = code in Character.MIN_LOW_SURROGATE
 
 private const val UNICODE_ESCAPE_LENGTH = 6
 private const val HEX_DIGITS = "0123456789ABCDEF"
+private const val HEX_DIGITS_LOWERCASE = "0123456789abcdef"
