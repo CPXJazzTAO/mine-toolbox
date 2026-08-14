@@ -31,6 +31,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 
 enum class QrScannerError { CAMERA_UNAVAILABLE, PROCESSING_FAILED }
 
@@ -85,8 +86,12 @@ internal class QrScannerSession(
                     }
                     is QrResult.Failure -> Unit
                 }
+            } catch (_: CancellationException) {
+                // Cancellation ends only the captured analysis; it is never a camera error.
             } catch (_: Exception) {
-                if (accepting.get()) onError(QrScannerError.PROCESSING_FAILED)
+                if (accepting.get() && generation == sessionGeneration.get()) {
+                    onError(QrScannerError.PROCESSING_FAILED)
+                }
             } finally {
                 frame.close()
             }
@@ -95,7 +100,9 @@ internal class QrScannerSession(
             analysisExecutor.execute(task)
         } catch (_: Exception) {
             frame.close()
-            if (accepting.get()) onError(QrScannerError.PROCESSING_FAILED)
+            if (accepting.get() && generation == sessionGeneration.get()) {
+                onError(QrScannerError.PROCESSING_FAILED)
+            }
         }
     }
 
@@ -151,7 +158,7 @@ class QrFrameConverter {
     }
 }
 
-private class ImageProxyFrame(
+internal class ImageProxyFrame(
     private val image: ImageProxy,
     private val converter: QrFrameConverter,
 ) : ScannerFrame {
@@ -176,7 +183,11 @@ private class ImageProxyFrame(
             bytes = bytes,
         )
     }
-    override fun close() { if (closed.compareAndSet(false, true)) image.close() }
+    override fun close() {
+        if (closed.compareAndSet(false, true)) {
+            image.close()
+        }
+    }
 }
 
 private class CameraXBinder(

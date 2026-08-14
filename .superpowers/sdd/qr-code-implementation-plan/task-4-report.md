@@ -13,16 +13,19 @@
 - Initial JVM RED: `QrFrameConverter` unresolved, as expected before production code existed.
 - Lifecycle RED: stale queued frames were published after restart and rejected executor work leaked its frame.
 - Late-binding RED: readiness callback from a stopped binding was accepted.
+- Review-fix RED: a decode exception and executor rejection captured by an old session published an error after `stop()` followed by `start()`; cancellation was also explicitly covered as a non-error path.
+- Real Compose mounting now drives `QrScannerView` itself with injected internal seams. It proves active `true -> false`, lifecycle `STOP`, and composition disposal unbind; disposal also removes the observer behaviorally and shuts down the owned executor.
+- Mounted-view analysis wraps fake CameraX `ImageProxy` instances and proves the underlying proxy closes exactly once for success, no-result, exception, and inactive paths.
 - Minimal production changes made each case GREEN.
-- Mutation check deliberately doubled frame closure and removed unbind. Device tests failed with close counts `2` instead of `1` and unbind count `0` instead of `2`; the mutation was then fully reverted.
+- Mutation checks deliberately removed captured-generation guards, removed View disposal unbind, and duplicated underlying `ImageProxy.close()`. The corresponding old-session error, mounted disposal, and exact-once-close tests all failed; every mutation was then fully reverted.
 
 ## Verification
 
 - Focused/full QR JVM regression: **29 tests, 0 failures, 0 errors** across 4 QR test classes; `QrFrameConverterTest` contributes 4 tests.
-- Pixel 7 AVD, Android API 34 exact class run: **7 tests, 0 failures, 0 errors, 0 skipped** for `QrScannerLifecycleTest`.
+- Pixel 7 AVD, Android API 34 exact class run: **13 tests, 0 failures, 0 errors, 0 skipped** for `QrScannerLifecycleTest`.
 - `git diff --check`: clean apart from Git's informational LF-to-CRLF working-copy notices.
 
 ## Constraints and concerns
 
 - No permission UI, result card, route, registry, gallery, history, or Task 5 work was added.
-- The automated device suite validates deterministic injected lifecycle/session behavior. A real camera preview and physical QR scan remain end-to-end acceptance work for the final device verification task.
+- The automated device suite mounts the real Compose scanner and validates CameraX boundaries through deterministic internal seams. A physical QR scan remains end-to-end acceptance work for the final device verification task.
