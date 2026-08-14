@@ -19,7 +19,7 @@
 
 - Focused QR JVM regression: **25 tests, 0 failures, 0 errors** (`*Qr*`).
 - Exporter verification included in the focused regression: **2 tests**, covering decodable PNG properties and typed write failure with stream closure.
-- Exact connected `QrGenerateScreenTest` on `Pixel_7(AVD) - API 34` after fix round 1: **8 tests, 0 failures, 0 errors**.
+- Exact connected `QrGenerateScreenTest` on `Pixel_7(AVD) - API 34` after fix round 2: **9 tests, 0 failures, 0 errors**.
 - Device coverage includes 390×844, 844×390, controlled IME inset, 200% font scale, selectable tabs, 48dp targets, visible counter/error, stale-export disabling, and intent inspection without launching external apps.
 - `git diff --check`: passed (only Git's existing line-ending conversion notices were printed).
 
@@ -36,3 +36,11 @@
 - Restricted sharing to `content://` URIs; device tests prove `file://` and `https://` are rejected and the accepted intent retains PNG MIME and read grant.
 - Added controlled safe-area coverage and a real software-keyboard test in addition to the deterministic injected-IME test.
 - PNG encoding remains a platform-independent, opaque RGB PNG stream so the required JVM test can inspect and decode it without Android runtime stubs. Android `BitmapFactory` device evidence explicitly verifies the resulting 1024×1024 bitmap is decoded as `Bitmap.Config.ARGB_8888`.
+
+## Fix round 2
+
+- Split width geometry verification into independent 390×844 and 844×390 device cases to avoid recomposition timing ambiguity.
+- The narrow test scrolls the action region into composition, reads copy/save/share semantic bounds, proves their center Y values increase in order, then proves every action remains displayed/reachable and at least 48dp.
+- The wide test reads the same three semantic bounds and proves their center Y values match within 1px before checking reachability and size.
+- Mutation evidence: temporarily forcing the narrow layout into a row made `narrow_portrait_stacks_actions_in_order_and_keeps_them_reachable` fail with equal Y bounds. Temporarily forcing the wide layout into a column made `wide_landscape_places_all_actions_on_the_same_row_and_keeps_them_reachable` fail. The production 520dp breakpoint was restored before final verification.
+- The real-IME test now focuses the editable node and polls device `dumpsys input_method` until `mIsInputViewShown=true`; only then does it assert the result action is scrollable and displayed. `performTextInput` is no longer used as IME evidence. The deterministic injected-inset test remains.

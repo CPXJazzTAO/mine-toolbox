@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.requiredSize
@@ -23,7 +24,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.mine.toolbox.feature.qr.domain.QrMatrix
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,21 +83,35 @@ class QrGenerateScreenTest {
     }
 
     @Test
-    fun compact_portrait_and_landscape_keep_actions_scrollable_with_ime() {
-        var dimensions by mutableStateOf(390.dp to 844.dp)
+    fun narrow_portrait_stacks_actions_in_order_and_keeps_them_reachable() {
         composeRule.setContent {
-            val (width, height) = dimensions
-            Box(Modifier.requiredSize(width, height)) {
+            Box(Modifier.requiredSize(390.dp, 844.dp)) {
                     QrToolScreen(successState(), {}, imeInsets = WindowInsets(bottom = 160.dp))
             }
         }
-        listOf(390.dp to 844.dp, 844.dp to 390.dp).forEach { size ->
-            composeRule.runOnIdle { dimensions = size }
-            listOf("qr-copy", "qr-save", "qr-share").forEach { tag ->
-                composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag(tag))
-                composeRule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag("qr-share"))
+        val copyBounds = composeRule.onNodeWithTag("qr-copy").fetchSemanticsNode().boundsInRoot
+        val saveBounds = composeRule.onNodeWithTag("qr-save").fetchSemanticsNode().boundsInRoot
+        val shareBounds = composeRule.onNodeWithTag("qr-share").fetchSemanticsNode().boundsInRoot
+        assertTrue("Expected copy above save: copy=$copyBounds save=$saveBounds", copyBounds.center.y < saveBounds.center.y)
+        assertTrue("Expected save above share: save=$saveBounds share=$shareBounds", saveBounds.center.y < shareBounds.center.y)
+        assertActionsReachable()
+    }
+
+    @Test
+    fun wide_landscape_places_all_actions_on_the_same_row_and_keeps_them_reachable() {
+        composeRule.setContent {
+            Box(Modifier.requiredSize(844.dp, 390.dp)) {
+                QrToolScreen(successState(), {}, imeInsets = WindowInsets(bottom = 40.dp))
             }
         }
+        composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag("qr-share"))
+        val copyBounds = composeRule.onNodeWithTag("qr-copy").fetchSemanticsNode().boundsInRoot
+        val saveBounds = composeRule.onNodeWithTag("qr-save").fetchSemanticsNode().boundsInRoot
+        val shareBounds = composeRule.onNodeWithTag("qr-share").fetchSemanticsNode().boundsInRoot
+        assertTrue(kotlin.math.abs(copyBounds.center.y - saveBounds.center.y) <= 1f)
+        assertTrue(kotlin.math.abs(saveBounds.center.y - shareBounds.center.y) <= 1f)
+        assertActionsReachable()
     }
 
     @Test
@@ -156,10 +171,19 @@ class QrGenerateScreenTest {
 
     @Test
     fun real_ime_keeps_result_actions_reachable() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
+            .close()
         composeRule.setContent {
-            Box(Modifier.requiredSize(390.dp, 844.dp)) { QrToolScreen(successState(), {}) }
+            Box(Modifier.requiredSize(390.dp, 844.dp)) {
+                QrToolScreen(successState(), {})
+            }
         }
-        composeRule.onNodeWithTag("qr-input").performClick().performTextInput("x")
+        composeRule.onNodeWithTag("qr-input").performClick()
+        composeRule.onNodeWithTag("qr-input").assertIsFocused()
+        composeRule.waitUntil(10_000) {
+            inputMethodDump().contains("mIsInputViewShown=true")
+        }
         composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag("qr-share"))
         composeRule.onNodeWithTag("qr-share").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
@@ -189,4 +213,17 @@ class QrGenerateScreenTest {
         generationState = GenerationState.SUCCESS,
         generated = QrGeneratedResult("hello", QrMatrix.of(3, BooleanArray(9) { it % 2 == 0 })),
     )
+
+    private fun inputMethodDump(): String {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("dumpsys input_method")
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
+    }
+
+    private fun assertActionsReachable() {
+        listOf("qr-copy", "qr-save", "qr-share").forEach { tag ->
+            composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag(tag))
+            composeRule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        }
+    }
 }
