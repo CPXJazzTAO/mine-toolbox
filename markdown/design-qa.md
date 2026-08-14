@@ -2,7 +2,7 @@
 
 ## 验收结论
 
-final result: passed
+text-processing result: passed
 
 验收日期：2026-07-26。
 
@@ -79,7 +79,7 @@ Unicode/JWT/时间戳契约、错误边界和 700 dp 响应式布局问题均已
 
 ## 验收结论
 
-final result: passed
+final result: conditional — pending API 36 and physical-camera verification
 
 验收日期：2026-08-14。
 
@@ -93,14 +93,14 @@ final result: passed
 .\gradlew.bat :app:testDebugUnitTest lintDebug :app:assembleDebug :app:connectedDebugAndroidTest --rerun-tasks --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8 --console=plain
 ```
 
-- JVM 单元测试：136 passed，0 failures，0 errors，0 skipped。
-- API 34 设备测试：102 passed，0 failures，0 errors，0 skipped。
+- JVM 单元测试：137 passed，0 failures，0 errors，0 skipped。
+- API 34 设备测试：106 passed，0 failures，0 errors，0 skipped。
 - lintDebug：0 errors，8 warnings；警告为依赖更新、应用图标与既有 KTX 建议，没有发布阻断项。
-- 构建结果：`BUILD SUCCESSFUL in 4m 29s`；外部计时 269.463 秒。
-- Debug APK：24,491,946 bytes。
-- SHA-256：`E0DC83519452D36B032C72F95A2B2E1B2D97902AD19EC008CE64F841089252B4`。
+- 构建结果：`BUILD SUCCESSFUL in 4m 30s`；外部计时 270.719 秒。
+- Debug APK：24,491,990 bytes。
+- SHA-256：`C17551ECD802B3DC961142539F20EBC47840C4C1B725BD7FA5C927EA71BB4496`。
 
-发布门禁发现并关闭两个 P2：Compose 资源读取触发 1 个 lint error，改为配置感知的 `stringResource`；反向横屏安全区测试错误地假设每台模拟器都必须具有左侧缺口，改为验证控件始终位于设备实际报告的安全区内。修复后先运行定向回归，再执行上述完整门禁。
+发布门禁与最终审查共关闭四组 P2：Compose 资源读取改为配置感知的 `stringResource`；反向横屏安全区测试改为遵循设备实际 inset；权限请求历史与 pending ActivityResult 由仅内存、activity-scoped session 跨配置重建交付，二维码输入仍不恢复；PNG 保存和分享移至可注入后台 dispatcher，离页会取消任务，过期结果不会发布错误或启动分享，`CancellationException` 不会被转为导出失败。相关回归均先经历红灯/变异证明，再执行上述完整门禁。
 
 ## 设备、交互与隐私验收
 
@@ -114,8 +114,9 @@ final result: passed
 ## 同画布视觉比较
 
 - 已批准参考：`markdown/assets/qr-design-option-1.png`。
-- 真实实现截图：`markdown/assets/qr-code-implementation.png`，来自安装后的 Android APK，390×844、160 dpi、字体倍率 1.0。
-- 同画布比较：`markdown/assets/qr-code-comparison.png`；参考在左，实现于右，两侧内容均归一化为 390×844，未重绘或伪造应用画面。
+- 真实首屏截图：`markdown/assets/qr-code-implementation.png`，来自安装后的 Android APK，390×844、160 dpi、字体倍率 1.0。
+- 真实结果截图：`markdown/assets/qr-code-implementation-result.png`，同一 APK 向下滚动后的 390×844 状态，完整展示正方形二维码及复制、保存、分享按钮。
+- 同画布比较：`markdown/assets/qr-code-comparison.png`；参考、真实首屏、真实结果三栏并列，每栏均为 390×844，未重绘或伪造应用画面。
 
 视觉检查结论：标题、页签、输入、主按钮、预览和操作的阅读顺序一致；近黑海军蓝背景、青绿色强调色、白/灰文字层级和二维码黑白静区一致。真实实现沿用项目既有卡片、16dp 圆角、64dp 常驻侧栏与 Android 系统栏，间距更紧凑；参考图则没有系统栏且将全部内容压入单屏。真实实现的预览在首屏下缘继续，三个操作通过纵向滚动可达，这一差异不造成裁切或不可达。二维码保持正方形，按钮对齐、触摸区和文字均无重叠；未发现剩余 P0、P1 或 P2 视觉问题。
 
@@ -123,3 +124,4 @@ final result: passed
 
 - 本机配置目录虽存在 API 36 系统镜像文件，但缺少 `devices.xml`，无法创建可启动的 API 36 AVD；最高可用且已连接的设备是 API 34，因此本轮没有宣称 API 36 设备通过。
 - 模拟器没有物理摄像头输入；扫描以完整 CameraX 绑定和可审计注入帧验收，物理镜头实扫留待具备摄像头的 Android 设备复核。
+- 因上述两项发布设备门禁尚不可执行，当前结论只能是条件通过；在 API 36 与物理摄像头实扫完成前不得标记最终发布通过。

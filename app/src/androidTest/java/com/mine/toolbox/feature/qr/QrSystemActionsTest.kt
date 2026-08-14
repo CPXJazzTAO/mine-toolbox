@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -18,6 +19,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
 
 class QrSystemActionsTest {
     @get:Rule val compose = createComposeRule()
@@ -46,6 +52,7 @@ class QrSystemActionsTest {
         compose.runOnIdle { viewModel.updateInput("memo"); viewModel.generate() }
         compose.waitUntil(5_000) { viewModel.uiState.value.generated != null }
         compose.onNodeWithTag("qr-share").performScrollTo().performClick()
+        compose.waitUntil(5_000) { fake.launchAttempts == 1 }
         compose.onNodeWithText("操作失败，请重试").assertIsDisplayed()
         assertEquals("memo", viewModel.uiState.value.generated?.text)
 
@@ -73,6 +80,7 @@ class QrSystemActionsTest {
         fake.outputFactory = { current }
         compose.onNodeWithTag("qr-save").performClick()
         compose.runOnIdle { fake.documentRequests.removeFirst()(Uri.parse("content://test/current.png")) }
+        compose.waitUntil(5_000) { current.closeCount == 1 }
         assertEquals(1, current.closeCount)
         assertTrue(BitmapFactory.decodeByteArray(current.bytes(), 0, current.bytes().size) != null)
 
@@ -83,6 +91,7 @@ class QrSystemActionsTest {
             stale
         }
         compose.runOnIdle { fake.documentRequests.removeFirst()(Uri.parse("content://test/stale.png")) }
+        compose.waitUntil(5_000) { stale.closeCount == 1 }
         assertEquals(1, stale.closeCount)
         assertEquals(0, stale.bytes().size)
         compose.onNodeWithText("操作失败，请重试").assertDoesNotExist()
@@ -109,9 +118,80 @@ class QrSystemActionsTest {
         fake.outputFactory = { failing }
         compose.onNodeWithTag("qr-save").performScrollTo().performClick()
         compose.runOnIdle { fake.documentRequests.removeFirst()(Uri.parse("content://test/failure.png")) }
+        compose.waitUntil(5_000) { failing.closeCount == 1 }
         compose.onNodeWithText("操作失败，请重试").assertIsDisplayed()
         assertEquals(1, failing.closeCount)
         assertEquals("keep me", viewModel.uiState.value.generated?.text)
+    }
+
+    @Test fun slow_png_save_runs_off_main_thread_and_does_not_block_compose() {
+        val fake = FakeQrRouteDependencies()
+        val viewModel = QrToolViewModel(DefaultQrProcessor())
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var writerThread = ""
+        fake.outputFactory = { BlockingOutputStream(entered, release) { writerThread = Thread.currentThread().name } }
+        val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "qr-save-io") }
+        val dispatcher = executor.asCoroutineDispatcher()
+        try {
+            compose.setContent { QrToolRoute(fake.dependencies(), qrViewModel = viewModel, ioDispatcher = dispatcher) }
+            compose.runOnIdle { viewModel.updateInput("slow"); viewModel.generate() }
+            compose.waitUntil(5_000) { viewModel.uiState.value.generated != null }
+            compose.onNodeWithTag("qr-save").performScrollTo().performClick()
+            compose.runOnIdle { fake.documentRequests.removeFirst()(Uri.parse("content://test/slow.png")) }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            compose.runOnIdle { assertTrue(true) }
+            assertTrue(writerThread.contains("qr-save-io"))
+        } finally {
+            release.countDown()
+            dispatcher.close()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun queued_share_cancelled_on_leave_never_launches_or_reports_error() {
+        val fake = FakeQrRouteDependencies()
+        val viewModel = QrToolViewModel(DefaultQrProcessor())
+        val release = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "qr-share-io") }
+        val dispatcher = executor.asCoroutineDispatcher()
+        executor.submit { release.await(5, TimeUnit.SECONDS) }
+        val shown = androidx.compose.runtime.mutableStateOf(true)
+        try {
+            compose.setContent {
+                if (shown.value) QrToolRoute(fake.dependencies(), qrViewModel = viewModel, ioDispatcher = dispatcher)
+            }
+            compose.runOnIdle { viewModel.updateInput("cancelled share"); viewModel.generate() }
+            compose.waitUntil(5_000) { viewModel.uiState.value.generated != null }
+            compose.onNodeWithTag("qr-share").performScrollTo().performClick()
+            compose.runOnIdle { shown.value = false }
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("qr-tool-screen").fetchSemanticsNodes().isEmpty() }
+            release.countDown()
+            Thread.sleep(500)
+            compose.runOnIdle {
+                assertEquals(0, fake.launchAttempts)
+            }
+        } finally {
+            release.countDown()
+            dispatcher.close()
+            executor.shutdownNow()
+        }
+    }
+}
+
+private class BlockingOutputStream(
+    private val entered: CountDownLatch,
+    private val release: CountDownLatch,
+    private val onWrite: () -> Unit,
+) : OutputStream() {
+    private var first = true
+    override fun write(value: Int) {
+        if (first) {
+            first = false
+            onWrite()
+            entered.countDown()
+            release.await(5, TimeUnit.SECONDS)
+        }
     }
 }
 

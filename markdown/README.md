@@ -28,6 +28,7 @@
 | `assets/text-processing-comparison.png` | 首页、侧边栏基准与文本处理最终实拍的同视口归一化比较图 | 重要 shell 或文本处理视觉变化后更新 |
 | `assets/qr-design-option-1.png` | 已批准的二维码生成与扫描页面视觉目标 | 仅在二维码视觉方向重新批准后替换 |
 | `assets/qr-code-implementation.png` | API 34、390×844 的二维码生成页真实 Android 截图 | 二维码视觉或布局变化后更新 |
+| `assets/qr-code-implementation-result.png` | API 34、390×844 的二维码完整结果与操作区真实截图 | 二维码预览或结果操作变化后更新 |
 | `assets/qr-code-comparison.png` | 已批准参考与真实 Android 实现的同视口并排比较 | 二维码视觉或参考图变化后更新 |
 | `design-qa.md` | 记录参考图与真实实现的对照、设备验证和最终结论 | 每次重要视觉实现后更新 |
 

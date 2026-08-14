@@ -9,6 +9,7 @@ import java.io.File
 import java.io.OutputStream
 import java.util.zip.CRC32
 import java.util.zip.DeflaterOutputStream
+import kotlinx.coroutines.CancellationException
 
 enum class QrExportError { WRITE_FAILED }
 
@@ -54,6 +55,8 @@ class QrImageExporter {
             stream.writeChunk("IEND", byteArrayOf())
         }
         QrExportResult.Success(Unit)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         QrExportResult.Failure(QrExportError.WRITE_FAILED)
     }
@@ -75,6 +78,8 @@ class QrImageExporter {
                     FileProvider.getUriForFile(context, "${context.packageName}.qr-files", file),
                 )
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             file.delete()
             QrExportResult.Failure(QrExportError.WRITE_FAILED)

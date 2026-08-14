@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import javax.imageio.ImageIO
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,9 +54,22 @@ class QrImageExporterTest {
         assertTrue(output.closed)
     }
 
+    @Test
+    fun cancellation_is_never_converted_to_export_failure() = runTest {
+        val matrix = DefaultQrProcessor().generate(QrGenerateRequest("cancel")).getOrThrow()
+
+        org.junit.Assert.assertThrows(CancellationException::class.java) {
+            exporter.writePng(matrix, CancellingOutputStream())
+        }
+    }
+
     private class ThrowingOutputStream : java.io.OutputStream() {
         var closed = false
         override fun write(b: Int) = throw IOException("expected")
         override fun close() { closed = true }
+    }
+
+    private class CancellingOutputStream : java.io.OutputStream() {
+        override fun write(b: Int): Unit = throw CancellationException("cancelled")
     }
 }

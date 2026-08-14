@@ -113,17 +113,19 @@ internal class FakeQrRouteDependencies {
     val permissionRequests = ArrayDeque<(Boolean) -> Unit>()
     val documentRequests = ArrayDeque<(Uri?) -> Unit>()
     val launched = mutableListOf<Intent>()
+    var launchAttempts = 0
     val copied = mutableListOf<String>()
     var outputFactory: (Uri) -> OutputStream? = { ByteArrayOutputStream() }
+    var openCalls = 0
 
     fun dependencies() = QrRouteDependencies(
         hasCameraPermission = { permissionGranted },
         shouldShowPermissionRationale = { rationale },
         requestCameraPermission = { permissionRequests.addLast(it) },
         createDocument = { _, callback -> documentRequests.addLast(callback) },
-        openOutputStream = { outputFactory(it) },
+        openOutputStream = { openCalls++; outputFactory(it) },
         copyText = copied::add,
-        launchIntent = { launchFailure?.let { failure -> throw failure }; launched += it },
+        launchIntent = { launchAttempts++; launchFailure?.let { failure -> throw failure }; launched += it },
         stopScanner = { stopCalls++ },
     )
 }

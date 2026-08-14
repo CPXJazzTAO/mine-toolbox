@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,11 +26,17 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mine.toolbox.R
 import com.mine.toolbox.feature.qr.domain.DefaultQrProcessor
 import java.io.OutputStream
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal object QrPermissionClassifier {
     fun isPermanentDenial(requestedBefore: Boolean, shouldShowRationale: Boolean): Boolean =
@@ -37,6 +44,52 @@ internal object QrPermissionClassifier {
 }
 
 internal enum class QrRouteError { SYSTEM_ACTION_FAILED, EXPORT_FAILED }
+
+internal class QrRouteSession : ViewModel() {
+    private var completedPermissionRequest = false
+    private var permissionHandler: ((Boolean, Boolean) -> Unit)? = null
+    private var documentHandler: ((Uri?) -> Unit)? = null
+    private var pendingPermission: Pair<Boolean, Boolean>? = null
+    private var pendingDocument: Uri? = null
+    private var hasPendingDocument = false
+
+    fun attach(
+        onPermissionResult: (granted: Boolean, requestedBefore: Boolean) -> Unit,
+        onDocumentResult: (Uri?) -> Unit,
+    ) {
+        permissionHandler = onPermissionResult
+        documentHandler = onDocumentResult
+        pendingPermission?.let { (granted, requestedBefore) ->
+            pendingPermission = null
+            onPermissionResult(granted, requestedBefore)
+        }
+        if (hasPendingDocument) {
+            val result = pendingDocument
+            pendingDocument = null
+            hasPendingDocument = false
+            onDocumentResult(result)
+        }
+    }
+
+    fun detach() {
+        permissionHandler = null
+        documentHandler = null
+    }
+
+    fun deliverPermissionResult(granted: Boolean) {
+        val requestedBefore = completedPermissionRequest
+        completedPermissionRequest = true
+        permissionHandler?.invoke(granted, requestedBefore)
+            ?: run { pendingPermission = granted to requestedBefore }
+    }
+
+    fun deliverDocumentResult(uri: Uri?) {
+        documentHandler?.invoke(uri) ?: run {
+            pendingDocument = uri
+            hasPendingDocument = true
+        }
+    }
+}
 
 internal object QrSaveCoordinator {
     fun writeCurrent(
@@ -75,6 +128,8 @@ internal fun QrToolRoute(
     dependencies: QrRouteDependencies? = null,
     exporter: QrImageExporter = remember { QrImageExporter() },
     qrViewModel: QrToolViewModel = remember { QrToolViewModel(DefaultQrProcessor()) },
+    routeSession: QrRouteSession = viewModel(),
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     scanner: @Composable (Boolean, () -> Unit, (String) -> Unit, () -> Unit) -> Unit =
         { active, ready, result, error -> QrScannerView(active, ready, result, { error() }) },
 ) {
@@ -82,18 +137,19 @@ internal fun QrToolRoute(
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by qrViewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val routeScope = rememberCoroutineScope()
     val actionFailedMessage = stringResource(R.string.qr_action_failed)
-    var requestedBefore by remember { mutableStateOf(false) }
-    var permissionResultHandler by remember { mutableStateOf<(Boolean) -> Unit>({}) }
-    var documentResultHandler by remember { mutableStateOf<(Uri?) -> Unit>({}) }
+    var pendingSaveSnapshot by remember { mutableStateOf<QrGeneratedResult?>(null) }
     var routeError by remember { mutableStateOf<QrRouteError?>(null) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        permissionResultHandler(it)
-    }
-    val documentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
-        documentResultHandler(it)
-    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+        routeSession::deliverPermissionResult,
+    )
+    val documentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png"),
+        routeSession::deliverDocumentResult,
+    )
     val realDependencies = remember(context, permissionLauncher, documentLauncher) {
         QrRouteDependencies(
             hasCameraPermission = {
@@ -103,11 +159,9 @@ internal fun QrToolRoute(
                 ActivityCompat.shouldShowRequestPermissionRationale(context.findActivity(), Manifest.permission.CAMERA)
             },
             requestCameraPermission = { callback ->
-                permissionResultHandler = callback
                 permissionLauncher.launch(Manifest.permission.CAMERA)
             },
             createDocument = { name, callback ->
-                documentResultHandler = callback
                 documentLauncher.launch(name)
             },
             openOutputStream = { context.contentResolver.openOutputStream(it) },
@@ -133,15 +187,40 @@ internal fun QrToolRoute(
         val granted = deps.hasCameraPermission()
         qrViewModel.startScan(granted)
         if (!granted) {
-            deps.requestCameraPermission { granted ->
+            deps.requestCameraPermission(routeSession::deliverPermissionResult)
+        }
+    }
+
+    fun handleDocumentResult(uri: Uri?) {
+        val snapshot = pendingSaveSnapshot
+        pendingSaveSnapshot = null
+        if (uri == null || snapshot == null) return
+        routeScope.launch {
+            val result = withContext(ioDispatcher) {
+                QrSaveCoordinator.writeCurrent(
+                    snapshot,
+                    { qrViewModel.uiState.value.generated },
+                    { deps.openOutputStream(uri) },
+                    exporter,
+                )
+            }
+            if (snapshot !== qrViewModel.uiState.value.generated) return@launch
+            if (result is QrExportResult.Failure) failAction(QrRouteError.EXPORT_FAILED)
+        }
+    }
+
+    DisposableEffect(routeSession, qrViewModel, deps) {
+        routeSession.attach(
+            onPermissionResult = { granted, requestedBefore ->
                 val permanent = !granted && QrPermissionClassifier.isPermanentDenial(
                     requestedBefore,
                     deps.shouldShowPermissionRationale(),
                 )
-                requestedBefore = true
                 qrViewModel.onPermissionResult(granted, permanent)
-            }
-        }
+            },
+            onDocumentResult = ::handleDocumentResult,
+        )
+        onDispose { routeSession.detach() }
     }
 
     LaunchedEffect(routeError) {
@@ -176,20 +255,20 @@ internal fun QrToolRoute(
                 QrToolAction.Generate -> qrViewModel.generate()
                 QrToolAction.CopyGenerated -> state.generated?.takeIf { it.text == state.input }?.let { deps.copyText(it.text) }
                 QrToolAction.SaveImage -> state.generated?.takeIf { it.text == state.input }?.let { snapshot ->
-                    deps.createDocument("qr-code.png") { uri ->
-                        if (uri != null) {
-                            val result = QrSaveCoordinator.writeCurrent(
-                                snapshot, { qrViewModel.uiState.value.generated },
-                                { deps.openOutputStream(uri) }, exporter,
-                            )
-                            if (result is QrExportResult.Failure) failAction(QrRouteError.EXPORT_FAILED)
-                        }
-                    }
+                    pendingSaveSnapshot = snapshot
+                    deps.createDocument("qr-code.png", routeSession::deliverDocumentResult)
                 }
                 QrToolAction.ShareImage -> state.generated?.takeIf { it.text == state.input }?.let {
-                    when (val result = exporter.createShareFile(context, it.matrix)) {
-                        is QrExportResult.Success -> safeLaunch(Intent.createChooser(QrSystemActions.shareIntent(result.value), null))
-                        is QrExportResult.Failure -> failAction(QrRouteError.EXPORT_FAILED)
+                    val snapshot = it
+                    routeScope.launch {
+                        val result = withContext(ioDispatcher) { exporter.createShareFile(context, snapshot.matrix) }
+                        if (snapshot !== qrViewModel.uiState.value.generated) return@launch
+                        when (result) {
+                            is QrExportResult.Success -> safeLaunch(
+                                Intent.createChooser(QrSystemActions.shareIntent(result.value), null),
+                            )
+                            is QrExportResult.Failure -> failAction(QrRouteError.EXPORT_FAILED)
+                        }
                     }
                 }
                 QrToolAction.StartScan, QrToolAction.RetryPermission -> requestPermission()
