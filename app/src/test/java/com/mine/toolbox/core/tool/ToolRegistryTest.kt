@@ -1,6 +1,7 @@
 package com.mine.toolbox.core.tool
 
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -27,5 +28,17 @@ class ToolRegistryTest {
         val text = feature("text")
         assertSame(text, ToolRegistry(listOf(text)).find("text"))
         assertNull(ToolRegistry(listOf(text)).find("missing"))
+    }
+
+    @Test
+    fun `default registry contains one visible QR tool with stable metadata`() {
+        val qrTools = DefaultToolRegistry.create().all.filter { it.id == "qr" }
+
+        assertEquals(1, qrTools.size)
+        with(qrTools.single()) {
+            assertEquals(ToolIconKey.QR, iconKey)
+            assertEquals(ToolCategory.GENERAL, category)
+            assertEquals(true, defaultVisible)
+        }
     }
 }

@@ -24,11 +24,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mine.toolbox.R
 import com.mine.toolbox.feature.qr.domain.DefaultQrProcessor
 import java.io.OutputStream
@@ -76,13 +73,7 @@ internal data class QrRouteDependencies(
 internal fun QrToolRoute(
     dependencies: QrRouteDependencies? = null,
     exporter: QrImageExporter = remember { QrImageExporter() },
-    qrViewModel: QrToolViewModel = viewModel(factory = remember {
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                QrToolViewModel(DefaultQrProcessor()) as T
-        }
-    }),
+    qrViewModel: QrToolViewModel = remember { QrToolViewModel(DefaultQrProcessor()) },
     scanner: @Composable (Boolean, () -> Unit, (String) -> Unit, () -> Unit) -> Unit =
         { active, ready, result, error -> QrScannerView(active, ready, result, { error() }) },
 ) {
