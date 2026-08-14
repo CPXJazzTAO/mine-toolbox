@@ -65,3 +65,17 @@ Final focused results:
 - `QrToolViewModelTest`: 19 tests, 0 failures, 0 errors, 0 skipped.
 - `QrProcessorTest`: 4 tests, 0 failures, 0 errors, 0 skipped.
 - Combined: 23 tests, 0 failures, 0 errors, 0 skipped.
+
+## Review fix round 2 — concurrency mutation proof
+
+The two completion-boundary tests were rebuilt because their first form paused the worker before its token check and therefore could not kill the old check-then-publish race. The production ViewModel now exposes an `internal`, non-suspending test seam invoked after token/input validation and immediately before the state write while holding the same monitor.
+
+Each regression test blocks the worker at that seam, starts `updateInput()` or `cancelWork()` on a second real thread, observes that invalidation is serialized behind publication, then releases the worker and waits for both threads/executor to finish before asserting that no stale result remains.
+
+Mutation verification temporarily removed `@Synchronized` from `publishSuccessIfCurrent`, recreating the check-then-publish implementation. The two targeted boundary tests then ran deterministically with **2 tests, 2 failures**. Restoring serialization made both tests pass. This proves the tests specifically kill the reviewed race rather than merely cancelling before validation.
+
+Final combined regression after restoring production code remains:
+
+- `QrToolViewModelTest`: 19 tests, 0 failures, 0 errors, 0 skipped.
+- `QrProcessorTest`: 4 tests, 0 failures, 0 errors, 0 skipped.
+- Combined: 23 tests, 0 failures, 0 errors, 0 skipped.

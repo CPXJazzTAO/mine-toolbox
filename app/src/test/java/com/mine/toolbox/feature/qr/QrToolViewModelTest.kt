@@ -8,11 +8,15 @@ import com.mine.toolbox.feature.qr.domain.QrMatrix
 import com.mine.toolbox.feature.qr.domain.QrProcessor
 import com.mine.toolbox.feature.qr.domain.QrResult
 import java.net.URI
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -129,39 +133,13 @@ class QrToolViewModelTest {
     @Test
     fun `input update at completed processor boundary prevents stale publication`() = runTest {
         val processor = ControlledProcessor()
-        val dispatcher = PausingDispatcher(StandardTestDispatcher(testScheduler))
-        val viewModel = QrToolViewModel(processor, dispatcher)
-        viewModel.updateInput("old")
-        viewModel.generate()
-        runCurrent()
-
-        dispatcher.pause()
-        processor.completeSuccess()
-        viewModel.updateInput("new")
-        dispatcher.resume()
-        advanceUntilIdle()
-
-        assertEquals("new", viewModel.uiState.value.input)
-        assertNull(viewModel.uiState.value.generated)
+        assertCompletionBoundaryInvalidation(processor) { it.updateInput("new") }
     }
 
     @Test
     fun `cancel work at completed processor boundary prevents stale publication`() = runTest {
         val processor = ControlledProcessor()
-        val dispatcher = PausingDispatcher(StandardTestDispatcher(testScheduler))
-        val viewModel = QrToolViewModel(processor, dispatcher)
-        viewModel.updateInput("old")
-        viewModel.generate()
-        runCurrent()
-
-        dispatcher.pause()
-        processor.completeSuccess()
-        viewModel.cancelWork()
-        dispatcher.resume()
-        advanceUntilIdle()
-
-        assertNull(viewModel.uiState.value.generated)
-        assertEquals(GenerationState.IDLE, viewModel.uiState.value.generationState)
+        assertCompletionBoundaryInvalidation(processor) { it.cancelWork() }
     }
 
     @Test
@@ -304,6 +282,54 @@ class QrToolViewModelTest {
     private fun kotlinx.coroutines.test.TestScope.viewModel(processor: QrProcessor) =
         QrToolViewModel(processor, StandardTestDispatcher(testScheduler))
 
+    private fun assertCompletionBoundaryInvalidation(
+        processor: ControlledProcessor,
+        invalidate: (QrToolViewModel) -> Unit,
+    ) {
+        val executor = Executors.newSingleThreadExecutor()
+        val dispatcher = executor.asCoroutineDispatcher()
+        val validationReached = CountDownLatch(1)
+        val releasePublication = CountDownLatch(1)
+        val invalidationFinished = CountDownLatch(1)
+        val viewModel = QrToolViewModel(processor, dispatcher).apply {
+            afterGenerationValidationForTest = {
+                validationReached.countDown()
+                check(releasePublication.await(5, TimeUnit.SECONDS))
+            }
+        }
+        try {
+            viewModel.updateInput("old")
+            viewModel.generate()
+            processor.completeSuccess()
+            assertTrue(validationReached.await(5, TimeUnit.SECONDS))
+
+            val invalidator = Thread {
+                invalidate(viewModel)
+                invalidationFinished.countDown()
+            }.apply { start() }
+            waitUntilBlockedOrFinished(invalidator, invalidationFinished)
+            releasePublication.countDown()
+            invalidator.join(5_000)
+            assertFalse(invalidator.isAlive)
+            executor.shutdown()
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS))
+
+            assertNull(viewModel.uiState.value.generated)
+        } finally {
+            releasePublication.countDown()
+            dispatcher.close()
+            executor.shutdownNow()
+        }
+    }
+
+    private fun waitUntilBlockedOrFinished(thread: Thread, finished: CountDownLatch) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (thread.state != Thread.State.BLOCKED && finished.count != 0L) {
+            check(System.nanoTime() < deadline) { "Invalidation neither blocked nor completed" }
+            Thread.yield()
+        }
+    }
+
     private class ControlledProcessor(
         private val ignoreCancellation: Boolean = false,
     ) : QrProcessor {
@@ -334,23 +360,4 @@ class QrToolViewModelTest {
         override fun safeHttpUri(value: String): URI? = null
     }
 
-    private class PausingDispatcher(
-        private val delegate: kotlinx.coroutines.CoroutineDispatcher,
-    ) : kotlinx.coroutines.CoroutineDispatcher() {
-        private val queued = ArrayDeque<Runnable>()
-        private var paused = false
-
-        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
-            if (paused) queued.addLast(block) else delegate.dispatch(context, block)
-        }
-
-        fun pause() {
-            paused = true
-        }
-
-        fun resume() {
-            paused = false
-            while (queued.isNotEmpty()) delegate.dispatch(kotlin.coroutines.EmptyCoroutineContext, queued.removeFirst())
-        }
-    }
 }

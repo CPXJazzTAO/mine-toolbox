@@ -24,6 +24,7 @@ class QrToolViewModel(
 
     private var generationJob: Job? = null
     private var generationToken = 0L
+    internal var afterGenerationValidationForTest: () -> Unit = {}
 
     @Synchronized
     fun selectTab(tab: QrTab) {
@@ -154,6 +155,8 @@ class QrToolViewModel(
         invalidateGeneration()
         mutableUiState.value = mutableUiState.value.copy(
             generationState = GenerationState.IDLE,
+            generated = null,
+            error = null,
             scanState = ScanState.NOT_STARTED,
             scanResult = null,
             cameraRequested = false,
@@ -173,6 +176,7 @@ class QrToolViewModel(
         matrix: com.mine.toolbox.feature.qr.domain.QrMatrix,
     ) {
         if (token != generationToken || mutableUiState.value.input != input) return
+        afterGenerationValidationForTest()
         mutableUiState.value = mutableUiState.value.copy(
             generationState = GenerationState.SUCCESS,
             generated = QrGeneratedResult(input, matrix),
