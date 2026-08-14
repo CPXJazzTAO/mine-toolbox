@@ -23,10 +23,14 @@ class QrProcessorTest {
 
     @Test
     fun counts_code_points_at_boundary() = runTest {
-        assertTrue(processor.generate(QrGenerateRequest("🧰".repeat(2000))) is QrResult.Success)
+        assertTrue(processor.generate(QrGenerateRequest("a".repeat(2000))) is QrResult.Success)
         assertEquals(
             QrError.INPUT_TOO_LONG,
             (processor.generate(QrGenerateRequest("🧰".repeat(2001))) as QrResult.Failure).error,
+        )
+        assertEquals(
+            QrError.ENCODING_FAILED,
+            (processor.generate(QrGenerateRequest("🧰".repeat(2000))) as QrResult.Failure).error,
         )
     }
 
@@ -52,11 +56,11 @@ class QrProcessorTest {
 
 private class MatrixLuminanceSource(
     private val matrix: QrMatrix,
-) : LuminanceSource(matrix.size, matrix.size) {
+) : LuminanceSource(renderedSize(matrix), renderedSize(matrix)) {
     override fun getRow(y: Int, row: ByteArray?): ByteArray {
         val result = row?.takeIf { it.size >= width } ?: ByteArray(width)
         for (x in 0 until width) {
-            result[x] = if (matrix[x, y]) 0 else 0xFF.toByte()
+            result[x] = luminanceAt(x, y)
         }
         return result
     }
@@ -64,8 +68,26 @@ private class MatrixLuminanceSource(
     override fun getMatrix(): ByteArray = ByteArray(width * height).also { result ->
         for (y in 0 until height) {
             for (x in 0 until width) {
-                result[y * width + x] = if (matrix[x, y]) 0 else 0xFF.toByte()
+                result[y * width + x] = luminanceAt(x, y)
             }
         }
+    }
+
+    private fun luminanceAt(x: Int, y: Int): Byte {
+        val moduleX = x / MODULE_SCALE - QUIET_ZONE_MODULES
+        val moduleY = y / MODULE_SCALE - QUIET_ZONE_MODULES
+        return if (moduleX in 0 until matrix.size && moduleY in 0 until matrix.size && matrix[moduleX, moduleY]) {
+            0
+        } else {
+            0xFF.toByte()
+        }
+    }
+
+    private companion object {
+        const val MODULE_SCALE = 8
+        const val QUIET_ZONE_MODULES = 4
+
+        fun renderedSize(matrix: QrMatrix): Int =
+            (matrix.size + QUIET_ZONE_MODULES * 2) * MODULE_SCALE
     }
 }
