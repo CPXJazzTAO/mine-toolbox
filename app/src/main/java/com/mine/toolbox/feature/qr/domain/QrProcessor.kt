@@ -91,7 +91,11 @@ class DefaultQrProcessor : QrProcessor {
         if ('@' in authority) return null
         val portSeparator = authority.lastIndexOf(':')
         val host = authority.substring(0, portSeparator.takeIf { it > 0 } ?: authority.length)
-        val port = if (portSeparator > 0) authority.substring(portSeparator + 1).toIntOrNull() else -1
+        val port = if (portSeparator > 0) {
+            authority.substring(portSeparator + 1).toIntOrNull() ?: return null
+        } else {
+            -1
+        }
         if (host.isEmpty() || (portSeparator > 0 && port !in 0..65_535)) return null
         val asciiHost = runCatching { IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES) }.getOrNull() ?: return null
         return runCatching {
