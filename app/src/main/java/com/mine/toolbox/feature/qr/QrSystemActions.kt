@@ -19,10 +19,13 @@ object QrSystemActions {
         putExtra(Intent.EXTRA_TITLE, fileName)
     }
 
-    fun shareIntent(uri: Uri): Intent = Intent(Intent.ACTION_SEND).apply {
+    fun shareIntent(uri: Uri): Intent {
+        require(uri.scheme == "content") { "Only content:// URIs may be shared" }
+        return Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
     }
 
     fun viewIntent(text: String): Intent? {

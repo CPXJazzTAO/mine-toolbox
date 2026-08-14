@@ -1,6 +1,8 @@
 package com.mine.toolbox.feature.qr
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -10,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelectable
 import androidx.compose.ui.test.assertTextContains
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +37,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +62,7 @@ class QrGenerateScreenTest {
         composeRule.onNodeWithText("复制原文").performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithText("保存图片").assertIsNotEnabled()
         composeRule.onNodeWithText("分享").assertIsNotEnabled()
+        composeRule.onNodeWithText("内容已修改，请重新生成").assertIsDisplayed()
     }
 
     @Test
@@ -86,8 +92,10 @@ class QrGenerateScreenTest {
         }
         listOf(390.dp to 844.dp, 844.dp to 390.dp).forEach { size ->
             composeRule.runOnIdle { dimensions = size }
-            composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag("qr-share"))
-            composeRule.onNodeWithTag("qr-share").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            listOf("qr-copy", "qr-save", "qr-share").forEach { tag ->
+                composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag(tag))
+                composeRule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            }
         }
     }
 
@@ -104,6 +112,12 @@ class QrGenerateScreenTest {
         assertEquals("image/png", share.type)
         assertEquals(contentUri, share.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
         assertTrue(share.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertThrows(IllegalArgumentException::class.java) {
+            QrSystemActions.shareIntent(Uri.parse("file:///tmp/qr-code.png"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            QrSystemActions.shareIntent(Uri.parse("https://example.com/qr.png"))
+        }
 
         assertEquals("https", QrSystemActions.viewIntent("https://example.com/a")?.data?.scheme)
         assertNull(QrSystemActions.viewIntent("javascript:alert(1)"))
@@ -123,6 +137,50 @@ class QrGenerateScreenTest {
         }
         composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag("qr-share"))
         composeRule.onNodeWithTag("qr-share").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun generated_result_has_accessible_heading_focus_and_android_argb_bitmap() {
+        var state by mutableStateOf(QrToolUiState(input = "hello", inputCodePoints = 5))
+        composeRule.setContent { QrToolScreen(state, {}) }
+        composeRule.runOnIdle { state = successState() }
+        composeRule.onNodeWithTag("qr-result-title").assertIsDisplayed().assertIsFocused()
+        composeRule.onNodeWithText("二维码已生成，可保存或分享").assertIsDisplayed()
+
+        val bytes = java.io.ByteArrayOutputStream().also { output ->
+            QrImageExporter().writePng(successState().generated!!.matrix, output)
+        }.toByteArray()
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        assertEquals(Bitmap.Config.ARGB_8888, bitmap.config)
+    }
+
+    @Test
+    fun real_ime_keeps_result_actions_reachable() {
+        composeRule.setContent {
+            Box(Modifier.requiredSize(390.dp, 844.dp)) { QrToolScreen(successState(), {}) }
+        }
+        composeRule.onNodeWithTag("qr-input").performClick().performTextInput("x")
+        composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag("qr-share"))
+        composeRule.onNodeWithTag("qr-share").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun injected_safe_area_is_applied_to_content() {
+        composeRule.setContent {
+            Box(Modifier.requiredSize(390.dp, 844.dp)) {
+                QrToolScreen(
+                    successState(),
+                    {},
+                    safeInsets = WindowInsets(left = 12.dp, top = 24.dp, right = 12.dp, bottom = 32.dp),
+                )
+            }
+        }
+        val screen = composeRule.onNodeWithTag("qr-tool-screen").fetchSemanticsNode().boundsInRoot
+        val content = composeRule.onNodeWithTag("qr-content").fetchSemanticsNode().boundsInRoot
+        assertTrue(content.left > screen.left)
+        assertTrue(content.top > screen.top)
+        assertTrue(content.right < screen.right)
+        assertTrue(content.bottom < screen.bottom)
     }
 
     private fun successState() = QrToolUiState(

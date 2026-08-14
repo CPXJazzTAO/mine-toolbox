@@ -146,4 +146,7 @@
     <string name="qr_preview_description">生成的二维码</string>
     <string name="qr_error_too_long">最多可输入 2000 个字符</string>
     <string name="qr_error_generate">生成失败，请重试</string>
+    <string name="qr_result_title">二维码预览</string>
+    <string name="qr_result_description">二维码已生成，可保存或分享</string>
+    <string name="qr_result_stale">内容已修改，请重新生成</string>
 </resources>

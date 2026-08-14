@@ -19,7 +19,7 @@
 
 - Focused QR JVM regression: **25 tests, 0 failures, 0 errors** (`*Qr*`).
 - Exporter verification included in the focused regression: **2 tests**, covering decodable PNG properties and typed write failure with stream closure.
-- Exact connected `QrGenerateScreenTest` on `Pixel_7(AVD) - API 34`: **5 tests, 0 failures, 0 errors**.
+- Exact connected `QrGenerateScreenTest` on `Pixel_7(AVD) - API 34` after fix round 1: **8 tests, 0 failures, 0 errors**.
 - Device coverage includes 390×844, 844×390, controlled IME inset, 200% font scale, selectable tabs, 48dp targets, visible counter/error, stale-export disabling, and intent inspection without launching external apps.
 - `git diff --check`: passed (only Git's existing line-ending conversion notices were printed).
 
@@ -27,3 +27,12 @@
 
 - This task validates the generated PNG by an independent image decoder plus the production QR decoder on the JVM. End-to-end writing to a user-selected document URI is intentionally deferred to Task 5 route wiring.
 - Camera scanning is intentionally absent until Task 4.
+
+## Fix round 1
+
+- Added an explicit stale-result message, “内容已修改，请重新生成”, while keeping copy/save/share disabled.
+- Added the focusable “二维码预览” result heading, post-generation explanation, and a `LaunchedEffect` focus handoff when a new generated source appears.
+- Made result actions responsive: three equal-width actions share one row at 520dp or wider; narrow layouts stack without clipping. Device tests now verify every action is visible/reachable and at least 48dp in both orientations.
+- Restricted sharing to `content://` URIs; device tests prove `file://` and `https://` are rejected and the accepted intent retains PNG MIME and read grant.
+- Added controlled safe-area coverage and a real software-keyboard test in addition to the deterministic injected-IME test.
+- PNG encoding remains a platform-independent, opaque RGB PNG stream so the required JVM test can inspect and decode it without Android runtime stubs. Android `BitmapFactory` device evidence explicitly verifies the resulting 1024×1024 bitmap is decoded as `Bitmap.Config.ARGB_8888`.

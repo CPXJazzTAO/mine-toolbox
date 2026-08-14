@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,11 +34,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -69,11 +74,12 @@ fun QrToolScreen(
     onAction: (QrToolAction) -> Unit,
     scannerContent: @Composable () -> Unit = {},
     imeInsets: WindowInsets = WindowInsets.ime,
+    safeInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     Scaffold(
         modifier = Modifier.testTag("qr-tool-screen"),
         containerColor = Background,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = safeInsets,
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding).windowInsetsPadding(imeInsets).testTag("qr-content"),
@@ -160,26 +166,58 @@ private fun GenerateCard(state: QrToolUiState, onAction: (QrToolAction) -> Unit)
 @Composable
 private fun PreviewCard(state: QrToolUiState, matrix: QrMatrix, onAction: (QrToolAction) -> Unit) {
     val current = state.generated?.text == state.input && state.generationState == GenerationState.SUCCESS
+    val resultFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
+    LaunchedEffect(state.generated?.text) { resultFocusRequester.requestFocus() }
     Column(
         Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp))
             .border(1.dp, SurfaceBorder, RoundedCornerShape(16.dp)).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Text(
+            stringResource(R.string.qr_result_title),
+            color = TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth().focusRequester(resultFocusRequester).focusable()
+                .testTag("qr-result-title"),
+        )
+        Text(
+            stringResource(R.string.qr_result_description),
+            color = TextSecondary,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+        )
         Box(Modifier.fillMaxWidth().sizeIn(maxWidth = 360.dp).aspectRatio(1f).background(Color.White).padding(16.dp)) {
             QrMatrixCanvas(matrix, Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(12.dp))
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton(R.string.qr_copy_original, "qr-copy", current) { onAction(QrToolAction.CopyGenerated) }
-            ActionButton(R.string.qr_save_image, "qr-save", current) { onAction(QrToolAction.SaveImage) }
-            ActionButton(R.string.qr_share, "qr-share", current) { onAction(QrToolAction.ShareImage) }
+        if (!current) {
+            Text(
+                stringResource(R.string.qr_result_stale),
+                color = Color(0xFFFFC66D),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("qr-result-stale"),
+            )
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 520.dp) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton(R.string.qr_copy_original, "qr-copy", current, Modifier.weight(1f)) { onAction(QrToolAction.CopyGenerated) }
+                    ActionButton(R.string.qr_save_image, "qr-save", current, Modifier.weight(1f)) { onAction(QrToolAction.SaveImage) }
+                    ActionButton(R.string.qr_share, "qr-share", current, Modifier.weight(1f)) { onAction(QrToolAction.ShareImage) }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton(R.string.qr_copy_original, "qr-copy", current) { onAction(QrToolAction.CopyGenerated) }
+                    ActionButton(R.string.qr_save_image, "qr-save", current) { onAction(QrToolAction.SaveImage) }
+                    ActionButton(R.string.qr_share, "qr-share", current) { onAction(QrToolAction.ShareImage) }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ActionButton(label: Int, tag: String, enabled: Boolean, onClick: () -> Unit) {
-    OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag), enabled = enabled) {
+private fun ActionButton(label: Int, tag: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick, modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag), enabled = enabled) {
         Text(stringResource(label))
     }
 }
