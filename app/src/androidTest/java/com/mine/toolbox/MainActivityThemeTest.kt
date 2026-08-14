@@ -124,7 +124,6 @@ class MainActivityThemeTest {
         val toggleBounds = composeRule.onNodeWithTag("toolbox-navigation-toggle")
             .fetchSemanticsNode().boundsInRoot
 
-        assertTrue("Expected a left safe-drawing inset", safeDrawing.left > 0)
         assertTrue(
             "Expected toggle left ${toggleBounds.left} >= safe inset ${safeDrawing.left}",
             toggleBounds.left >= safeDrawing.left,

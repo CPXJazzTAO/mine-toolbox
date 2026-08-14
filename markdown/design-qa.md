@@ -72,3 +72,54 @@ Unicode/JWT/时间戳契约、错误边界和 700 dp 响应式布局问题均已
 
 - 生成式首页基准不含 Android 系统状态栏、三键导航栏和常驻侧栏；真实截图保留这些实际运行区域，因此内容密度不是像素级一比一，但视觉层级、令牌、顺序和语义一致。
 - Material 图标的具体线条与生成式基准并非逐像素相同；使用平台真实矢量图标可保持语义、缩放清晰度和无障碍一致性。
+
+---
+
+# 二维码工具发布设计 QA
+
+## 验收结论
+
+final result: passed
+
+验收日期：2026-08-14。
+
+二维码生成、PNG 导出、系统分享、CameraX 扫描、权限恢复、首结果锁定、复制及严格 HTTP/HTTPS 跳转均通过自动化与真实 APK 复核。处理完全在本地完成，不持久化二维码正文或扫描历史，也未新增网络权限。
+
+## 新鲜发布门禁
+
+在提交前的最终源码状态，以 Android Studio JBR、F 盘 Android SDK、单 worker、重新执行所有任务：
+
+```text
+.\gradlew.bat :app:testDebugUnitTest lintDebug :app:assembleDebug :app:connectedDebugAndroidTest --rerun-tasks --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8 --console=plain
+```
+
+- JVM 单元测试：136 passed，0 failures，0 errors，0 skipped。
+- API 34 设备测试：102 passed，0 failures，0 errors，0 skipped。
+- lintDebug：0 errors，8 warnings；警告为依赖更新、应用图标与既有 KTX 建议，没有发布阻断项。
+- 构建结果：`BUILD SUCCESSFUL in 4m 29s`；外部计时 269.463 秒。
+- Debug APK：24,491,946 bytes。
+- SHA-256：`E0DC83519452D36B032C72F95A2B2E1B2D97902AD19EC008CE64F841089252B4`。
+
+发布门禁发现并关闭两个 P2：Compose 资源读取触发 1 个 lint error，改为配置感知的 `stringResource`；反向横屏安全区测试错误地假设每台模拟器都必须具有左侧缺口，改为验证控件始终位于设备实际报告的安全区内。修复后先运行定向回归，再执行上述完整门禁。
+
+## 设备、交互与隐私验收
+
+- 设备：`Pixel_7(AVD)`，Android 14 / API 34，x86_64；真实 APK 安装成功。
+- 生成页进入时不申请相机权限；生产 Route 设备测试覆盖点击开始后申请、普通拒绝重试、永久拒绝设置恢复及恢复后单一扫描会话。
+- 可审计的 CameraX 注入帧覆盖首结果暂停、继续扫描、旧帧丢弃、异常净化，以及 inactive、生命周期 stop 和 dispose 时解绑并关闭图像；当前模拟器没有可用于拍摄外部二维码的物理摄像头。
+- 2,000/2,001 Unicode code-point 边界、1024 正方形不透明 PNG、保存流、可重新解码 PNG、只读 `content://` 分享 Intent、复制和严格 HTTP/HTTPS 均通过。
+- 390×844、844×390、200% 字体、真实软键盘、安全区、300dp 宽侧栏、220ms 侧栏与 180ms 遮罩行为由完整设备测试覆盖；二维码保持正方形，操作可滚动到达。
+- 最终日志复核未发现 `FATAL EXCEPTION`；实现不输出二维码正文，测试中的错误路径只发布净化后的类型化错误。
+
+## 同画布视觉比较
+
+- 已批准参考：`markdown/assets/qr-design-option-1.png`。
+- 真实实现截图：`markdown/assets/qr-code-implementation.png`，来自安装后的 Android APK，390×844、160 dpi、字体倍率 1.0。
+- 同画布比较：`markdown/assets/qr-code-comparison.png`；参考在左，实现于右，两侧内容均归一化为 390×844，未重绘或伪造应用画面。
+
+视觉检查结论：标题、页签、输入、主按钮、预览和操作的阅读顺序一致；近黑海军蓝背景、青绿色强调色、白/灰文字层级和二维码黑白静区一致。真实实现沿用项目既有卡片、16dp 圆角、64dp 常驻侧栏与 Android 系统栏，间距更紧凑；参考图则没有系统栏且将全部内容压入单屏。真实实现的预览在首屏下缘继续，三个操作通过纵向滚动可达，这一差异不造成裁切或不可达。二维码保持正方形，按钮对齐、触摸区和文字均无重叠；未发现剩余 P0、P1 或 P2 视觉问题。
+
+## 明确限制
+
+- 本机配置目录虽存在 API 36 系统镜像文件，但缺少 `devices.xml`，无法创建可启动的 API 36 AVD；最高可用且已连接的设备是 API 34，因此本轮没有宣称 API 36 设备通过。
+- 模拟器没有物理摄像头输入；扫描以完整 CameraX 绑定和可审计注入帧验收，物理镜头实扫留待具备摄像头的 Android 设备复核。
