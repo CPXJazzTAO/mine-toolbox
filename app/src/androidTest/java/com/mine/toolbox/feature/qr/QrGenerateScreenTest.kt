@@ -29,7 +29,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -171,21 +174,70 @@ class QrGenerateScreenTest {
 
     @Test
     fun real_ime_keeps_result_actions_reachable() {
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
-            .close()
-        composeRule.setContent {
-            Box(Modifier.requiredSize(390.dp, 844.dp)) {
-                QrToolScreen(successState(), {})
+        val originalSetting = runShell("settings get secure show_ime_with_hard_keyboard").trim()
+        var restoredSetting: String? = null
+        var hideKeyboardRequest by mutableStateOf(0)
+        try {
+            runShell("settings put secure show_ime_with_hard_keyboard 1")
+            composeRule.setContent {
+                val hostView = LocalView.current
+                val focusManager = LocalFocusManager.current
+                LaunchedEffect(hideKeyboardRequest) {
+                    if (hideKeyboardRequest > 0) {
+                        focusManager.clearFocus(force = true)
+                        hostView.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
+                    }
+                }
+                Box(Modifier.requiredSize(390.dp, 844.dp)) {
+                    QrToolScreen(successState(), {})
+                }
+            }
+            composeRule.runOnIdle { hideKeyboardRequest++ }
+            composeRule.waitForIdle()
+            if (isImeShown()) runShell("input keyevent KEYCODE_BACK")
+            assertTrue("Unable to establish an initially hidden IME", waitForImeShown(false))
+            assertFalse("IME must start hidden to prove a false-to-true transition", isImeShown())
+
+            composeRule.onNodeWithTag("qr-input").performClick().assertIsFocused()
+            assertTrue("IME did not become visible for the focused QR input", waitForImeShown(true))
+
+            val packageName = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+            val windowDump = runShell("dumpsys window")
+            val inputDump = inputMethodDump()
+            assertTrue(
+                "Focused window must belong to the app under test",
+                Regex("mCurrentFocus=.*${Regex.escape(packageName)}").containsMatchIn(windowDump),
+            )
+            assertTrue(
+                "IME target/client evidence must belong to the app under test",
+                inputDump.lineSequence().any { line ->
+                    packageName in line &&
+                        ("focusedWindowName=" in line || "imeTargetNameFromWm=" in line || "targetWin=" in line)
+                },
+            )
+
+            composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag("qr-share"))
+            composeRule.onNodeWithTag("qr-share").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        } finally {
+            runCatching {
+                composeRule.runOnIdle { hideKeyboardRequest++ }
+                composeRule.waitForIdle()
+                if (isImeShown()) runShell("input keyevent KEYCODE_BACK")
+                waitForImeShown(false)
+            }
+            try {
+                if (originalSetting == "null" || originalSetting.isEmpty()) {
+                    runShell("settings delete secure show_ime_with_hard_keyboard")
+                } else {
+                    require(originalSetting.matches(Regex("[0-9]+")))
+                    runShell("settings put secure show_ime_with_hard_keyboard $originalSetting")
+                }
+            } finally {
+                restoredSetting = runShell("settings get secure show_ime_with_hard_keyboard").trim()
             }
         }
-        composeRule.onNodeWithTag("qr-input").performClick()
-        composeRule.onNodeWithTag("qr-input").assertIsFocused()
-        composeRule.waitUntil(10_000) {
-            inputMethodDump().contains("mIsInputViewShown=true")
-        }
-        composeRule.onNodeWithTag("qr-content").performScrollToNode(hasTestTag("qr-share"))
-        composeRule.onNodeWithTag("qr-share").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        assertEquals(originalSetting, restoredSetting)
+        assertFalse("IME must be hidden after cleanup", isImeShown())
     }
 
     @Test
@@ -215,9 +267,24 @@ class QrGenerateScreenTest {
     )
 
     private fun inputMethodDump(): String {
-        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("dumpsys input_method")
+        return runShell("dumpsys input_method")
+    }
+
+    private fun runShell(command: String): String {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
         return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
+    }
+
+    private fun isImeShown(): Boolean = Regex("^\\s*mInputShown=true", RegexOption.MULTILINE)
+        .containsMatchIn(inputMethodDump())
+
+    private fun waitForImeShown(expected: Boolean, timeoutMillis: Long = 10_000): Boolean {
+        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMillis
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            if (isImeShown() == expected) return true
+            android.os.SystemClock.sleep(100)
+        }
+        return isImeShown() == expected
     }
 
     private fun assertActionsReachable() {

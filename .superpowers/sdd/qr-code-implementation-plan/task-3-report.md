@@ -44,3 +44,12 @@
 - The wide test reads the same three semantic bounds and proves their center Y values match within 1px before checking reachability and size.
 - Mutation evidence: temporarily forcing the narrow layout into a row made `narrow_portrait_stacks_actions_in_order_and_keeps_them_reachable` fail with equal Y bounds. Temporarily forcing the wide layout into a column made `wide_landscape_places_all_actions_on_the_same_row_and_keeps_them_reachable` fail. The production 520dp breakpoint was restored before final verification.
 - The real-IME test now focuses the editable node and polls device `dumpsys input_method` until `mIsInputViewShown=true`; only then does it assert the result action is scrollable and displayed. `performTextInput` is no longer used as IME evidence. The deterministic injected-inset test remains.
+
+## Fix round 3
+
+- The IME test now saves the exact `show_ime_with_hard_keyboard` value, including the `null`/missing case, and restores it in a nested `finally` even if setup, focus, or assertions fail.
+- Setup and cleanup actively clear Compose focus, request a platform IME hide, use BACK only as a fallback, and wait for the authoritative InputMethodManagerService `mInputShown=false` state.
+- `mIsInputViewShown` was deliberately replaced because API 34 can leave that IME-process view flag true while InputMethodManagerService reports `mInputShown=false`; it did not reliably describe whether the keyboard was serving the current app window. The same `mInputShown` field must transition false→true after focusing `qr-input`.
+- While shown, the test proves `dumpsys window` current focus belongs to `com.mine.toolbox` and current `input_method` focused/target evidence also names `com.mine.toolbox`, preventing stale Launcher or prior-window evidence from passing.
+- Negative isolation mutation: replacing the expected package with `com.example.not.the.target` made the test fail specifically at “Focused window must belong to the app under test”; the real target package was restored before final verification.
+- Final external checks around the full suite showed `show_ime_with_hard_keyboard` was `1` before and `1` after, with `mInputShown=false` after cleanup. Final counts remained **25 JVM tests** and **9 device tests**, all passing.
