@@ -65,13 +65,18 @@ class ToolboxNavigationTest {
             composeRule.onAllNodesWithContentDescription("展开侧边栏")
                 .fetchSemanticsNodes().size == 1
         }
-        composeRule.onNodeWithText("二维码功能即将开放").assertIsDisplayed()
+        composeRule.onNodeWithTag("qr-tool-screen").assertIsDisplayed()
 
         composeRule.onNodeWithTag("toolbox-navigation-settings").performClick()
         composeRule.onNodeWithContentDescription("拖动文件快传排序")
             .performCustomAccessibilityActionWithLabel("上移")
         composeRule.onNodeWithContentDescription("在侧边栏显示二维码").performClick()
 
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeRule.onNodeWithText("个人工具箱").assertIsDisplayed()
+            }.isSuccess
+        }
         composeRule.onNodeWithText("个人工具箱").assertIsDisplayed()
         composeRule.onNodeWithTag("toolbox-navigation-qr").assertDoesNotExist()
         assertTransferPrecedesText()
@@ -87,7 +92,7 @@ class ToolboxNavigationTest {
     }
 
     @Test
-    fun text_route_uses_the_real_screen_while_other_tools_remain_placeholders() {
+    fun text_and_qr_routes_use_real_screens_while_unimplemented_tools_remain_placeholders() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
 
         composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
@@ -95,8 +100,32 @@ class ToolboxNavigationTest {
 
         assertPlaceholderRoute("transfer", R.string.tool_transfer)
         assertPlaceholderRoute("http", R.string.tool_http)
-        assertPlaceholderRoute("qr", R.string.tool_qr)
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithTag("qr-tool-screen").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            targetContext.getString(R.string.tool_placeholder, targetContext.getString(R.string.tool_qr)),
+        ).assertDoesNotExist()
         assertPlaceholderRoute("memo", R.string.tool_memo)
+    }
+
+    @Test
+    fun qr_destination_and_expanded_rail_survive_recreation_but_qr_input_does_not() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        ensureQrVisible()
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithTag("qr-input").performTextReplacement("temporary secret")
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithTag("qr-input").assertTextContains("temporary secret")
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+
+        scenario?.recreate()
+
+        composeRule.onNodeWithTag("toolbox-navigation-qr").assertIsSelected()
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithTag("qr-tool-screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("qr-input").assertTextContains("")
+        composeRule.onNodeWithText("temporary secret").assertDoesNotExist()
     }
 
     @Test
@@ -143,6 +172,17 @@ class ToolboxNavigationTest {
             .fetchSemanticsNode().boundsInRoot.top
         check(transferTop < textTop) {
             "Expected file transfer before text processing, but $transferTop >= $textTop"
+        }
+    }
+
+    private fun ensureQrVisible() {
+        if (composeRule.onAllNodesWithContentDescription("二维码").fetchSemanticsNodes().isNotEmpty()) return
+        composeRule.onNodeWithTag("toolbox-navigation-settings").performClick()
+        composeRule.onNodeWithContentDescription(
+            targetContext.getString(R.string.favorite_tool_visibility, targetContext.getString(R.string.tool_qr)),
+        ).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithContentDescription("二维码").fetchSemanticsNodes().isNotEmpty()
         }
     }
 

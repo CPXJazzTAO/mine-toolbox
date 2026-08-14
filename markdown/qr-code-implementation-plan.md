@@ -57,9 +57,11 @@
 }
 
 @Test fun counts_code_points_at_boundary() = runTest {
-    assertTrue(processor.generate(QrGenerateRequest("😀".repeat(2000))) is QrResult.Success)
+    assertTrue(processor.generate(QrGenerateRequest("a".repeat(2000))) is QrResult.Success)
     assertEquals(QrError.INPUT_TOO_LONG,
         (processor.generate(QrGenerateRequest("😀".repeat(2001))) as QrResult.Failure).error)
+    assertEquals(QrError.ENCODING_FAILED,
+        (processor.generate(QrGenerateRequest("😀".repeat(2000))) as QrResult.Failure).error)
 }
 
 @Test fun only_complete_http_links_are_openable() {

@@ -2,6 +2,7 @@ package com.mine.toolbox.core.tool
 
 import com.mine.toolbox.R
 import com.mine.toolbox.feature.placeholder.PlaceholderToolScreen
+import com.mine.toolbox.feature.qr.QrToolRoute
 import com.mine.toolbox.feature.text.TextToolRoute
 
 object DefaultToolRegistry {
@@ -17,7 +18,14 @@ object DefaultToolRegistry {
             ),
             feature("transfer", R.string.tool_transfer, ToolIconKey.TRANSFER, ToolCategory.GENERAL),
             feature("http", R.string.tool_http, ToolIconKey.HTTP, ToolCategory.NETWORK),
-            feature("qr", R.string.tool_qr, ToolIconKey.QR, ToolCategory.GENERAL),
+            ToolFeature(
+                id = "qr",
+                titleRes = R.string.tool_qr,
+                iconKey = ToolIconKey.QR,
+                category = ToolCategory.GENERAL,
+                defaultVisible = true,
+                content = { QrToolRoute() },
+            ),
             feature("memo", R.string.tool_memo, ToolIconKey.MEMO, ToolCategory.AI),
         ),
     )

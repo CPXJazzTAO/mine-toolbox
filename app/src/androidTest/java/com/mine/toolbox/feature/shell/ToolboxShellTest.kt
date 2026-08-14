@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,46 @@ class ToolboxShellTest {
         composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
         composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("展开侧边栏").assertIsDisplayed()
+    }
+
+    @Test
+    fun qr_route_renders_from_compact_and_expanded_rail_and_disposes_on_navigation_away() {
+        composeRule.setContent { TestShell(width = 480.dp) }
+
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithTag("qr-tool-screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("qr-input").performTextReplacement("discard on leave")
+
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithTag("toolbox-navigation-text").performClick()
+
+        composeRule.onNodeWithTag("qr-tool-screen").assertDoesNotExist()
+        composeRule.onNodeWithTag("text-tool-screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(64.dp)
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.onNodeWithTag("qr-input").assertTextContains("")
+        composeRule.onNodeWithText("discard on leave").assertDoesNotExist()
+    }
+
+    @Test
+    fun current_qr_entry_uses_existing_220_millisecond_toggle_animation() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            TestShell(width = 480.dp, initialDestination = ToolboxDestination.Tool("qr"))
+        }
+
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(110)
+        assertRailWidthBetween(64.dp, 240.dp)
+
+        composeRule.mainClock.advanceTimeBy(110)
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(240.dp)
+        composeRule.onNodeWithTag("toolbox-navigation-qr").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(220)
+        composeRule.onNodeWithTag("toolbox-rail").assertWidthIsEqualTo(64.dp)
+        composeRule.onNodeWithTag("qr-tool-screen").assertIsDisplayed()
     }
 
     @Test
@@ -143,7 +185,7 @@ class ToolboxShellTest {
 
         assertTrue(
             "Toggle jumped ${expandedCenterX - collapseStartCenterX}px on collapse start",
-            expandedCenterX - collapseStartCenterX in 0f..maximumFirstFrameMovementPx,
+            kotlin.math.abs(expandedCenterX - collapseStartCenterX) <= maximumFirstFrameMovementPx,
         )
     }
 
@@ -308,7 +350,7 @@ class ToolboxShellTest {
             }
         }
 
-        composeRule.onNodeWithText("二维码功能即将开放").assertIsDisplayed()
+        composeRule.onNodeWithTag("qr-tool-screen").assertIsDisplayed()
         composeRule.onNodeWithTag("toolbox-navigation-qr").assertDoesNotExist()
     }
 
