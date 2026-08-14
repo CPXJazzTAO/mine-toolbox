@@ -51,3 +51,17 @@ Result: passed.
 - Permission state is held only in the live ViewModel state and is not persisted.
 - A cancelled or superseded generation cannot publish because every request receives a monotonically increasing token in addition to job cancellation.
 - Known non-blocking environment warning: Android SDK metadata XML version is newer than the command-line parser understood by this Gradle toolchain.
+
+## Review fix round 1
+
+Independent review identified three completion/session races. The state machine now serializes all public transitions and final generation publication on the ViewModel instance; success/error publication atomically rechecks both the monotonically increasing token and current input. Late permission callbacks are accepted only on the scan tab while `REQUESTING_PERMISSION`, and `cancelWork()` invalidates the active scan session before late analyzer results can arrive.
+
+Regression tests were added for input change and cancellation exactly at the processor-completion boundary, a late grant after returning to generation, a permission callback without an active request, and a late scan result after cancellation.
+
+RED result: 19 tests ran, with the three previously unguarded permission/session behaviors failing. The two completion-boundary tests already passed against the token guard but now bind the required serialized publication behavior while the implementation removes the check-then-publish race.
+
+Final focused results:
+
+- `QrToolViewModelTest`: 19 tests, 0 failures, 0 errors, 0 skipped.
+- `QrProcessorTest`: 4 tests, 0 failures, 0 errors, 0 skipped.
+- Combined: 23 tests, 0 failures, 0 errors, 0 skipped.

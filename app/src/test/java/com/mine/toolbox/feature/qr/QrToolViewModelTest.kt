@@ -127,6 +127,44 @@ class QrToolViewModelTest {
     }
 
     @Test
+    fun `input update at completed processor boundary prevents stale publication`() = runTest {
+        val processor = ControlledProcessor()
+        val dispatcher = PausingDispatcher(StandardTestDispatcher(testScheduler))
+        val viewModel = QrToolViewModel(processor, dispatcher)
+        viewModel.updateInput("old")
+        viewModel.generate()
+        runCurrent()
+
+        dispatcher.pause()
+        processor.completeSuccess()
+        viewModel.updateInput("new")
+        dispatcher.resume()
+        advanceUntilIdle()
+
+        assertEquals("new", viewModel.uiState.value.input)
+        assertNull(viewModel.uiState.value.generated)
+    }
+
+    @Test
+    fun `cancel work at completed processor boundary prevents stale publication`() = runTest {
+        val processor = ControlledProcessor()
+        val dispatcher = PausingDispatcher(StandardTestDispatcher(testScheduler))
+        val viewModel = QrToolViewModel(processor, dispatcher)
+        viewModel.updateInput("old")
+        viewModel.generate()
+        runCurrent()
+
+        dispatcher.pause()
+        processor.completeSuccess()
+        viewModel.cancelWork()
+        dispatcher.resume()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.generated)
+        assertEquals(GenerationState.IDLE, viewModel.uiState.value.generationState)
+    }
+
+    @Test
     fun `scan accepts only first result until continue`() = runTest {
         val viewModel = viewModel(ControlledProcessor())
         viewModel.selectTab(QrTab.SCAN)
@@ -181,6 +219,31 @@ class QrToolViewModelTest {
     }
 
     @Test
+    fun `late permission grant after returning to generate is ignored`() = runTest {
+        val viewModel = viewModel(ControlledProcessor())
+        viewModel.selectTab(QrTab.SCAN)
+        viewModel.startScan(hasPermission = false)
+        viewModel.selectTab(QrTab.GENERATE)
+
+        viewModel.onPermissionResult(granted = true, permanentlyDenied = false)
+
+        assertEquals(QrTab.GENERATE, viewModel.uiState.value.selectedTab)
+        assertEquals(ScanState.NOT_STARTED, viewModel.uiState.value.scanState)
+        assertFalse(viewModel.uiState.value.cameraRequested)
+    }
+
+    @Test
+    fun `permission result outside an active request is ignored`() = runTest {
+        val viewModel = viewModel(ControlledProcessor())
+        viewModel.selectTab(QrTab.SCAN)
+
+        viewModel.onPermissionResult(granted = true, permanentlyDenied = false)
+
+        assertEquals(ScanState.NOT_STARTED, viewModel.uiState.value.scanState)
+        assertFalse(viewModel.uiState.value.cameraRequested)
+    }
+
+    @Test
     fun `permission grant starts camera and ready begins scanning`() = runTest {
         val viewModel = viewModel(ControlledProcessor())
         viewModel.selectTab(QrTab.SCAN)
@@ -223,6 +286,21 @@ class QrToolViewModelTest {
         assertEquals(ScanState.NOT_STARTED, viewModel.uiState.value.scanState)
     }
 
+    @Test
+    fun `cancel work makes scan session reject a late result`() = runTest {
+        val viewModel = viewModel(ControlledProcessor())
+        viewModel.selectTab(QrTab.SCAN)
+        viewModel.startScan(hasPermission = true)
+        viewModel.onCameraReady()
+
+        viewModel.cancelWork()
+        viewModel.onScanResult("late")
+
+        assertNull(viewModel.uiState.value.scanResult)
+        assertEquals(ScanState.NOT_STARTED, viewModel.uiState.value.scanState)
+        assertFalse(viewModel.uiState.value.cameraRequested)
+    }
+
     private fun kotlinx.coroutines.test.TestScope.viewModel(processor: QrProcessor) =
         QrToolViewModel(processor, StandardTestDispatcher(testScheduler))
 
@@ -254,5 +332,25 @@ class QrToolViewModelTest {
             QrResult.Failure(QrError.DECODING_FAILED)
 
         override fun safeHttpUri(value: String): URI? = null
+    }
+
+    private class PausingDispatcher(
+        private val delegate: kotlinx.coroutines.CoroutineDispatcher,
+    ) : kotlinx.coroutines.CoroutineDispatcher() {
+        private val queued = ArrayDeque<Runnable>()
+        private var paused = false
+
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+            if (paused) queued.addLast(block) else delegate.dispatch(context, block)
+        }
+
+        fun pause() {
+            paused = true
+        }
+
+        fun resume() {
+            paused = false
+            while (queued.isNotEmpty()) delegate.dispatch(kotlin.coroutines.EmptyCoroutineContext, queued.removeFirst())
+        }
     }
 }

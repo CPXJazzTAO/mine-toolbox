@@ -25,6 +25,7 @@ class QrToolViewModel(
     private var generationJob: Job? = null
     private var generationToken = 0L
 
+    @Synchronized
     fun selectTab(tab: QrTab) {
         val current = mutableUiState.value
         mutableUiState.value = if (tab == QrTab.GENERATE) {
@@ -39,6 +40,7 @@ class QrToolViewModel(
         }
     }
 
+    @Synchronized
     fun updateInput(input: String) {
         invalidateGeneration()
         mutableUiState.value = mutableUiState.value.copy(
@@ -50,6 +52,7 @@ class QrToolViewModel(
         )
     }
 
+    @Synchronized
     fun generate() {
         val input = mutableUiState.value.input
         val codePoints = input.codePointCount(0, input.length)
@@ -76,21 +79,17 @@ class QrToolViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: Exception) {
-                if (token == generationToken) publishError(QrUiError.UNKNOWN)
+                publishErrorIfCurrent(token, input, QrUiError.UNKNOWN)
                 return@launch
             }
-            if (token != generationToken) return@launch
             when (result) {
-                is QrResult.Success -> mutableUiState.value = mutableUiState.value.copy(
-                    generationState = GenerationState.SUCCESS,
-                    generated = QrGeneratedResult(input, result.value),
-                    error = null,
-                )
-                is QrResult.Failure -> publishError(result.error.toUiError())
+                is QrResult.Success -> publishSuccessIfCurrent(token, input, result.value)
+                is QrResult.Failure -> publishErrorIfCurrent(token, input, result.error.toUiError())
             }
         }
     }
 
+    @Synchronized
     fun startScan(hasPermission: Boolean) {
         mutableUiState.value = mutableUiState.value.copy(
             scanState = if (hasPermission) ScanState.STARTING_CAMERA else ScanState.REQUESTING_PERMISSION,
@@ -99,7 +98,12 @@ class QrToolViewModel(
         )
     }
 
+    @Synchronized
     fun onPermissionResult(granted: Boolean, permanentlyDenied: Boolean) {
+        if (
+            mutableUiState.value.selectedTab != QrTab.SCAN ||
+            mutableUiState.value.scanState != ScanState.REQUESTING_PERMISSION
+        ) return
         mutableUiState.value = mutableUiState.value.copy(
             scanState = when {
                 granted -> ScanState.STARTING_CAMERA
@@ -110,11 +114,13 @@ class QrToolViewModel(
         )
     }
 
+    @Synchronized
     fun onCameraReady() {
         if (mutableUiState.value.scanState != ScanState.STARTING_CAMERA) return
         mutableUiState.value = mutableUiState.value.copy(scanState = ScanState.SCANNING)
     }
 
+    @Synchronized
     fun onScanResult(text: String) {
         if (mutableUiState.value.scanState != ScanState.SCANNING) return
         mutableUiState.value = mutableUiState.value.copy(
@@ -124,6 +130,7 @@ class QrToolViewModel(
         )
     }
 
+    @Synchronized
     fun continueScanning() {
         if (mutableUiState.value.scanState != ScanState.RESULT) return
         mutableUiState.value = mutableUiState.value.copy(
@@ -133,6 +140,7 @@ class QrToolViewModel(
         )
     }
 
+    @Synchronized
     fun onCameraError() {
         if (mutableUiState.value.selectedTab != QrTab.SCAN) return
         mutableUiState.value = mutableUiState.value.copy(
@@ -141,10 +149,13 @@ class QrToolViewModel(
         )
     }
 
+    @Synchronized
     fun cancelWork() {
         invalidateGeneration()
         mutableUiState.value = mutableUiState.value.copy(
             generationState = GenerationState.IDLE,
+            scanState = ScanState.NOT_STARTED,
+            scanResult = null,
             cameraRequested = false,
         )
     }
@@ -155,7 +166,23 @@ class QrToolViewModel(
         generationJob = null
     }
 
-    private fun publishError(error: QrUiError) {
+    @Synchronized
+    private fun publishSuccessIfCurrent(
+        token: Long,
+        input: String,
+        matrix: com.mine.toolbox.feature.qr.domain.QrMatrix,
+    ) {
+        if (token != generationToken || mutableUiState.value.input != input) return
+        mutableUiState.value = mutableUiState.value.copy(
+            generationState = GenerationState.SUCCESS,
+            generated = QrGeneratedResult(input, matrix),
+            error = null,
+        )
+    }
+
+    @Synchronized
+    private fun publishErrorIfCurrent(token: Long, input: String, error: QrUiError) {
+        if (token != generationToken || mutableUiState.value.input != input) return
         mutableUiState.value = mutableUiState.value.copy(
             generationState = GenerationState.ERROR,
             generated = null,
