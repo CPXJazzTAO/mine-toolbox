@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import com.mine.toolbox.feature.qr.domain.DefaultQrProcessor
 
 object QrSystemActions {
@@ -32,4 +33,7 @@ object QrSystemActions {
         val uri = DefaultQrProcessor().safeHttpUri(text) ?: return null
         return Intent(Intent.ACTION_VIEW, Uri.parse(uri.toASCIIString()))
     }
+
+    fun appSettingsIntent(packageName: String): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
 }

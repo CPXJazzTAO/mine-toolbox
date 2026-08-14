@@ -149,4 +149,17 @@
     <string name="qr_result_title">二维码预览</string>
     <string name="qr_result_description">二维码已生成，可保存或分享</string>
     <string name="qr_result_stale">内容已修改，请重新生成</string>
+    <string name="qr_start_scan">开始扫描</string>
+    <string name="qr_permission_denied">需要相机权限才能扫描二维码</string>
+    <string name="qr_retry_permission">重新授权</string>
+    <string name="qr_permission_blocked">相机权限已关闭，请在系统设置中允许</string>
+    <string name="qr_open_settings">打开系统设置</string>
+    <string name="qr_camera_error">相机暂时不可用，请重试</string>
+    <string name="qr_retry_scan">重试扫描</string>
+    <string name="qr_scan_result_title">扫描结果</string>
+    <string name="qr_copy_result">复制结果</string>
+    <string name="qr_open_link">打开链接</string>
+    <string name="qr_continue_scan">继续扫描</string>
+    <string name="qr_cancel">取消</string>
+    <string name="qr_action_failed">操作失败，请重试</string>
 </resources>

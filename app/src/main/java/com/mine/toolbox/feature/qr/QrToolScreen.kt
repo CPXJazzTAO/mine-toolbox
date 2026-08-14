@@ -66,6 +66,12 @@ sealed interface QrToolAction {
     data object SaveImage : QrToolAction
     data object ShareImage : QrToolAction
     data object StartScan : QrToolAction
+    data object RetryPermission : QrToolAction
+    data object OpenSettings : QrToolAction
+    data object CopyScanned : QrToolAction
+    data object OpenScannedLink : QrToolAction
+    data object ContinueScanning : QrToolAction
+    data object DismissScanResult : QrToolAction
 }
 
 @Composable
@@ -96,10 +102,69 @@ fun QrToolScreen(
                 item { GenerateCard(state, onAction) }
                 state.generated?.let { generated -> item { PreviewCard(state, generated.matrix, onAction) } }
             } else {
-                item { scannerContent() }
+                item { ScanCard(state, onAction, scannerContent) }
             }
         }
     }
+}
+
+@Composable
+private fun ScanCard(
+    state: QrToolUiState,
+    onAction: (QrToolAction) -> Unit,
+    scannerContent: @Composable () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp))
+            .border(1.dp, SurfaceBorder, RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when (state.scanState) {
+            ScanState.NOT_STARTED -> Button(
+                onClick = { onAction(QrToolAction.StartScan) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("qr-start-scan"),
+            ) { Text(stringResource(R.string.qr_start_scan)) }
+            ScanState.PERMISSION_DENIED -> {
+                Text(stringResource(R.string.qr_permission_denied), color = TextSecondary)
+                OutlinedButton(
+                    onClick = { onAction(QrToolAction.RetryPermission) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("qr-retry-permission"),
+                ) { Text(stringResource(R.string.qr_retry_permission)) }
+            }
+            ScanState.PERMISSION_BLOCKED -> {
+                Text(stringResource(R.string.qr_permission_blocked), color = TextSecondary)
+                OutlinedButton(
+                    onClick = { onAction(QrToolAction.OpenSettings) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("qr-open-settings"),
+                ) { Text(stringResource(R.string.qr_open_settings)) }
+            }
+            ScanState.RESULT -> ScanResultCard(state.scanResult, onAction)
+            ScanState.CAMERA_ERROR -> {
+                Text(stringResource(R.string.qr_camera_error), color = Color(0xFFFF8A80))
+                OutlinedButton(
+                    onClick = { onAction(QrToolAction.StartScan) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("qr-camera-retry"),
+                ) { Text(stringResource(R.string.qr_retry_scan)) }
+            }
+            else -> scannerContent()
+        }
+    }
+}
+
+@Composable
+private fun ScanResultCard(result: QrScanResult?, onAction: (QrToolAction) -> Unit) {
+    val text = result?.text ?: return
+    Text(stringResource(R.string.qr_scan_result_title), color = TextPrimary, fontWeight = FontWeight.Bold)
+    Text(text, color = TextSecondary, modifier = Modifier.testTag("qr-scanned-text"))
+    ActionButton(R.string.qr_copy_result, "qr-copy-scanned", true) { onAction(QrToolAction.CopyScanned) }
+    if (com.mine.toolbox.feature.qr.domain.DefaultQrProcessor().safeHttpUri(text) != null) {
+        ActionButton(R.string.qr_open_link, "qr-open-link", true) { onAction(QrToolAction.OpenScannedLink) }
+    }
+    ActionButton(R.string.qr_continue_scan, "qr-continue-scan", true) { onAction(QrToolAction.ContinueScanning) }
+    OutlinedButton(
+        onClick = { onAction(QrToolAction.DismissScanResult) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("qr-dismiss-result"),
+    ) { Text(stringResource(R.string.qr_cancel)) }
 }
 
 @Composable
