@@ -55,7 +55,6 @@ class QrImageExporter {
         }
         QrExportResult.Success(Unit)
     } catch (_: Exception) {
-        runCatching { output.close() }
         QrExportResult.Failure(QrExportError.WRITE_FAILED)
     }
 
