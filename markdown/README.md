@@ -18,12 +18,14 @@
 | `sidebar-feature-framework.md` | 定义常驻侧边栏、常用功能管理和统一功能注册框架 | 侧边栏、导航或功能注册契约变化时 |
 | `sidebar-implementation-plan.md` | 将侧边栏与统一功能框架拆分为可测试、可提交的实施任务 | 实施范围、任务边界或验证方式变化时 |
 | `text-processing-design.md` | 定义扩展版文本处理能力、页面状态、错误规则与侧边栏动效 | 文本处理范围或侧边栏点击动效变化时 |
+| `qr-code-design.md` | 定义二维码生成、相机扫描、导出、权限与安全链接规则 | 二维码范围、权限或交互变化时 |
 | `text-processing-implementation-plan.md` | 将扩展版文本处理与侧边栏动效拆分为可测试、可提交的实施任务 | 实施范围、任务顺序或验证方式变化时 |
 | `assets/home-screen-dark-ai-first.png` | 首页实现与视觉验收的基准参考图 | 仅在新视觉稿获批后替换 |
 | `assets/home-screen-implementation.png` | API 36、390×844 的首页真实运行截图 | 首页视觉或布局变化后更新 |
 | `assets/sidebar-implementation.png` | API 36、390×844 的可配置侧边栏展开态真实截图 | 侧边栏、设置页或导航视觉变化后更新 |
 | `assets/text-processing-implementation.png` | API 36、390×844 的扩展版文本处理真实运行截图 | 文本处理视觉或布局变化后更新 |
 | `assets/text-processing-comparison.png` | 首页、侧边栏基准与文本处理最终实拍的同视口归一化比较图 | 重要 shell 或文本处理视觉变化后更新 |
+| `assets/qr-design-option-1.png` | 已批准的二维码生成与扫描页面视觉目标 | 仅在二维码视觉方向重新批准后替换 |
 | `design-qa.md` | 记录参考图与真实实现的对照、设备验证和最终结论 | 每次重要视觉实现后更新 |
 
 ## 目录规划
