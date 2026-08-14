@@ -24,7 +24,9 @@ interface QrProcessor {
     fun safeHttpUri(value: String): URI?
 }
 
-class DefaultQrProcessor : QrProcessor {
+class DefaultQrProcessor internal constructor(
+    private val afterDecode: () -> Unit = {},
+) : QrProcessor {
     override suspend fun generate(request: QrGenerateRequest): QrResult<QrMatrix> {
         if (request.text.codePointCount(0, request.text.length) > MAX_CODE_POINTS) {
             return QrResult.Failure(QrError.INPUT_TOO_LONG)
@@ -70,6 +72,8 @@ class DefaultQrProcessor : QrProcessor {
             BinaryBitmap(HybridBinarizer(FrameLuminanceSource(frame.width, frame.height, copiedLuminance))),
             decodeHints,
         )
+        afterDecode()
+        currentCoroutineContext().ensureActive()
         QrResult.Success(QrDecoded(result.text))
     } catch (exception: CancellationException) {
         throw exception
@@ -107,6 +111,7 @@ class DefaultQrProcessor : QrProcessor {
         uri.scheme?.lowercase() in HTTP_SCHEMES &&
             !uri.host.isNullOrEmpty() &&
             uri.userInfo == null &&
+            uri.port in VALID_PORT_RANGE &&
             uri.isAbsolute
 
     private class FrameLuminanceSource(
@@ -133,6 +138,7 @@ class DefaultQrProcessor : QrProcessor {
         const val MAX_CODE_POINTS = 2_000
         const val MINIMUM_MATRIX_SIZE = 1
         val HTTP_SCHEMES = setOf("http", "https")
+        val VALID_PORT_RANGE = -1..65_535
         val encodeHints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java).apply {
             put(EncodeHintType.CHARACTER_SET, "UTF-8")
             put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M)

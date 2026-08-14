@@ -4,11 +4,16 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.LuminanceSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.startCoroutine
 
 class QrProcessorTest {
     private val processor = DefaultQrProcessor()
@@ -37,6 +42,8 @@ class QrProcessorTest {
     @Test
     fun only_complete_http_links_are_openable() {
         assertEquals("https", processor.safeHttpUri("https://例子.测试/a")?.scheme)
+        assertEquals(0, processor.safeHttpUri("https://ok.example:0")?.port)
+        assertEquals(65_535, processor.safeHttpUri("https://ok.example:65535")?.port)
         listOf(
             "example.com",
             "javascript:alert(1)",
@@ -44,8 +51,34 @@ class QrProcessorTest {
             "tel:1",
             "https://user@ok.example",
             "https:///missing-host",
+            "https://ok.example:65536",
+            "https://ok.example:99999",
         )
             .forEach { assertNull(processor.safeHttpUri(it)) }
+    }
+
+    @Test
+    fun decode_observes_cancellation_after_zxing_before_publishing_success() = runTest {
+        val matrix = processor.generate(QrGenerateRequest("cancel after decode")).getOrThrow()
+        val rendered = MatrixLuminanceSource(matrix)
+        val frame = QrLuminanceFrame(rendered.width, rendered.height, rendered.matrix)
+        val decodeJob = Job()
+        val cancellingProcessor = DefaultQrProcessor { decodeJob.cancel() }
+        var outcome: Result<QrResult<QrDecoded>>? = null
+
+        cancellingProcessor::decode.startCoroutine(
+            frame,
+            object : Continuation<QrResult<QrDecoded>> {
+                override val context: CoroutineContext = decodeJob
+
+                override fun resumeWith(result: Result<QrResult<QrDecoded>>) {
+                    outcome = result
+                }
+            }
+        )
+
+        assertTrue(decodeJob.isCancelled)
+        assertTrue(outcome?.exceptionOrNull() is CancellationException)
     }
 
     private fun independentDecode(matrix: QrMatrix): String {
