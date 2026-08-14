@@ -19,7 +19,7 @@
 
 - Focused QR JVM regression: **25 tests, 0 failures, 0 errors** (`*Qr*`).
 - Exporter verification included in the focused regression: **2 tests**, covering decodable PNG properties and typed write failure with stream closure.
-- Exact connected `QrGenerateScreenTest` on `Pixel_7(AVD) - API 34` after fix round 2: **9 tests, 0 failures, 0 errors**.
+- Exact connected `QrGenerateScreenTest` on `Pixel_7(AVD) - API 34` after fix round 4: **11 tests, 0 failures, 0 errors**.
 - Device coverage includes 390×844, 844×390, controlled IME inset, 200% font scale, selectable tabs, 48dp targets, visible counter/error, stale-export disabling, and intent inspection without launching external apps.
 - `git diff --check`: passed (only Git's existing line-ending conversion notices were printed).
 
@@ -53,3 +53,11 @@
 - While shown, the test proves `dumpsys window` current focus belongs to `com.mine.toolbox` and current `input_method` focused/target evidence also names `com.mine.toolbox`, preventing stale Launcher or prior-window evidence from passing.
 - Negative isolation mutation: replacing the expected package with `com.example.not.the.target` made the test fail specifically at “Focused window must belong to the app under test”; the real target package was restored before final verification.
 - Final external checks around the full suite showed `show_ime_with_hard_keyboard` was `1` before and `1` after, with `mInputShown=false` after cleanup. Final counts remained **25 JVM tests** and **9 device tests**, all passing.
+
+## Fix round 4
+
+- Replaced the historical-line `any()` target check with a current-window correlation parser: it reads the authoritative `mCurFocusedWindow` binder, then resolves only `targetWin` entries with that exact binder and uses the latest matching package. Window focus remains independently bound to `dumpsys window` `mCurrentFocus`.
+- Dedicated mutation changed only the IME-target expected package while preserving the real window-focus expectation. The test failed specifically with `Current IME target must belong to the app under test`, expected fake package versus actual `com.mine.toolbox`, proving the target assertion itself is effective.
+- Replaced swallowed cleanup with `runBodyWithGuaranteedCleanup`: the body exception remains primary, cleanup exceptions are attached as suppressed, and a cleanup-only exception fails the test.
+- Added a deliberate body-failure device test that changes the keyboard setting, throws, then externally proves the exact setting was restored and `mInputShown=false`. A separate helper test proves simultaneous body/cleanup failures retain the body error and one suppressed cleanup error.
+- Final external isolation check: setting `1` before and `1` after the full suite; `mInputShown=false` both before and after. Final result: **25 JVM tests** and **11 device tests**, 0 failures/errors.
