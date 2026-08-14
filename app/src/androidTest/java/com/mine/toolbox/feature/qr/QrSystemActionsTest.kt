@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.platform.app.InstrumentationRegistry
+import com.mine.toolbox.R
 import com.mine.toolbox.feature.qr.domain.DefaultQrProcessor
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -23,6 +25,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.Executors
 
 class QrSystemActionsTest {
@@ -175,6 +178,27 @@ class QrSystemActionsTest {
             release.countDown()
             dispatcher.close()
             executor.shutdownNow()
+        }
+    }
+
+    @Test fun open_output_cancellation_propagates_without_error_write_or_launch() {
+        val fake = FakeQrRouteDependencies()
+        val viewModel = QrToolViewModel(DefaultQrProcessor())
+        var invoked = false
+        fake.outputFactory = {
+            invoked = true
+            throw CancellationException("cancel open")
+        }
+        compose.setContent { QrToolRoute(fake.dependencies(), qrViewModel = viewModel) }
+        compose.runOnIdle { viewModel.updateInput("cancel open"); viewModel.generate() }
+        compose.waitUntil(5_000) { viewModel.uiState.value.generated != null }
+        compose.onNodeWithTag("qr-save").performScrollTo().performClick()
+        compose.runOnIdle { fake.documentRequests.removeFirst()(Uri.parse("content://test/cancel.png")) }
+        compose.waitUntil(5_000) { invoked }
+        val message = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.qr_action_failed)
+        compose.onNodeWithText(message).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(0, fake.launchAttempts)
         }
     }
 }

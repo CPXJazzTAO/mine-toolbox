@@ -34,6 +34,7 @@ import com.mine.toolbox.R
 import com.mine.toolbox.feature.qr.domain.DefaultQrProcessor
 import java.io.OutputStream
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +48,7 @@ internal enum class QrRouteError { SYSTEM_ACTION_FAILED, EXPORT_FAILED }
 
 internal class QrRouteSession : ViewModel() {
     private var completedPermissionRequest = false
+    private var permissionRequestInFlight = false
     private var permissionHandler: ((Boolean, Boolean) -> Unit)? = null
     private var documentHandler: ((Uri?) -> Unit)? = null
     private var pendingPermission: Pair<Boolean, Boolean>? = null
@@ -54,11 +56,13 @@ internal class QrRouteSession : ViewModel() {
     private var hasPendingDocument = false
 
     fun attach(
+        onPermissionRequestPending: () -> Unit,
         onPermissionResult: (granted: Boolean, requestedBefore: Boolean) -> Unit,
         onDocumentResult: (Uri?) -> Unit,
     ) {
         permissionHandler = onPermissionResult
         documentHandler = onDocumentResult
+        if (permissionRequestInFlight || pendingPermission != null) onPermissionRequestPending()
         pendingPermission?.let { (granted, requestedBefore) ->
             pendingPermission = null
             onPermissionResult(granted, requestedBefore)
@@ -76,7 +80,15 @@ internal class QrRouteSession : ViewModel() {
         documentHandler = null
     }
 
+    fun beginPermissionRequest(): Boolean {
+        if (permissionRequestInFlight) return false
+        permissionRequestInFlight = true
+        return true
+    }
+
     fun deliverPermissionResult(granted: Boolean) {
+        if (!permissionRequestInFlight) return
+        permissionRequestInFlight = false
         val requestedBefore = completedPermissionRequest
         completedPermissionRequest = true
         permissionHandler?.invoke(granted, requestedBefore)
@@ -101,6 +113,8 @@ internal object QrSaveCoordinator {
         if (snapshot !== current()) return null
         val output = try {
             openOutput()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             return QrExportResult.Failure(QrExportError.WRITE_FAILED)
         } ?: return QrExportResult.Failure(QrExportError.WRITE_FAILED)
@@ -187,7 +201,9 @@ internal fun QrToolRoute(
         val granted = deps.hasCameraPermission()
         qrViewModel.startScan(granted)
         if (!granted) {
-            deps.requestCameraPermission(routeSession::deliverPermissionResult)
+            if (routeSession.beginPermissionRequest()) {
+                deps.requestCameraPermission(routeSession::deliverPermissionResult)
+            }
         }
     }
 
@@ -211,6 +227,10 @@ internal fun QrToolRoute(
 
     DisposableEffect(routeSession, qrViewModel, deps) {
         routeSession.attach(
+            onPermissionRequestPending = {
+                qrViewModel.selectTab(QrTab.SCAN)
+                qrViewModel.startScan(hasPermission = false)
+            },
             onPermissionResult = { granted, requestedBefore ->
                 val permanent = !granted && QrPermissionClassifier.isPermanentDenial(
                     requestedBefore,

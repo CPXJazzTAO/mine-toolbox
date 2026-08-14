@@ -93,14 +93,16 @@ final result: conditional — pending API 36 and physical-camera verification
 .\gradlew.bat :app:testDebugUnitTest lintDebug :app:assembleDebug :app:connectedDebugAndroidTest --rerun-tasks --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8 --console=plain
 ```
 
-- JVM 单元测试：137 passed，0 failures，0 errors，0 skipped。
-- API 34 设备测试：106 passed，0 failures，0 errors，0 skipped。
+- JVM 单元测试：138 passed，0 failures，0 errors，0 skipped。
+- API 34 设备测试：109 passed，0 failures，0 errors，0 skipped。
 - lintDebug：0 errors，8 warnings；警告为依赖更新、应用图标与既有 KTX 建议，没有发布阻断项。
-- 构建结果：`BUILD SUCCESSFUL in 4m 30s`；外部计时 270.719 秒。
+- 构建结果：`BUILD SUCCESSFUL in 4m 40s`；外部计时 280.618 秒。
 - Debug APK：24,491,990 bytes。
-- SHA-256：`C17551ECD802B3DC961142539F20EBC47840C4C1B725BD7FA5C927EA71BB4496`。
+- SHA-256：`D6F4BBB4C25A80DE7276C70A939C6055DA730DDD011C906301947FB1FFE9A2B0`。
 
 发布门禁与最终审查共关闭四组 P2：Compose 资源读取改为配置感知的 `stringResource`；反向横屏安全区测试改为遵循设备实际 inset；权限请求历史与 pending ActivityResult 由仅内存、activity-scoped session 跨配置重建交付，二维码输入仍不恢复；PNG 保存和分享移至可注入后台 dispatcher，离页会取消任务，过期结果不会发布错误或启动分享，`CancellationException` 不会被转为导出失败。相关回归均先经历红灯/变异证明，再执行上述完整门禁。
+
+复审第二轮进一步为 permission request 增加仅内存 in-flight 标记：新页面级 ViewModel 会先恢复 `SCAN + REQUESTING_PERMISSION` 再接收 grant/deny，完成后清除标记并保证相机只启动一次；`openOutput()` 直接抛出的 `CancellationException` 也显式继续传播。移除任一恢复/重抛分支的 mutation 均使对应设备测试变红。
 
 ## 设备、交互与隐私验收
 
